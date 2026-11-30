@@ -424,6 +424,22 @@ for shape in lineage prod; do
   drop_db "$db"
 done
 
+# ── 8f. portal messages and the activity trail on the production SQL ─────
+# routes/messages.js + routes/activity.js + repositories/activity.js (reference
+# 44326462) run on 02 §11.1 (support_messages guard and policies,
+# order_is_my_work), §11.2 (order_events kind/meta, column grants,
+# activity_record) and §12.1 (who reads billing events) -- all carried verbatim
+# by payments_api_functions.sql. A FRESH copy of each shape again.
+section "messages + activity on their production SQL (verbatim fixture), as resolute_app"
+for shape in lineage prod; do
+  db="resolute_gcp_test_messaging_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: 02 §10-§12 applied (verbatim, reference bdc36090)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/payments_api_functions.sql"
+  existing "$db" messaging.integration.mjs "$shape + fixture"
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,

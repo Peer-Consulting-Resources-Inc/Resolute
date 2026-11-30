@@ -13,6 +13,8 @@ import { documentsRouter } from './routes/documents.js'
 import { documentFilesRouter } from './routes/documentFiles.js'
 import { fulfillmentRouter } from './routes/fulfillment.js'
 import { paymentsRouter } from './routes/payments.js'
+import { messagesRouter } from './routes/messages.js'
+import { activityRouter } from './routes/activity.js'
 import { notificationsRouter } from './routes/notifications.js'
 
 // `storage` is the private documents bucket (storage.js gcsStorage), which
@@ -69,6 +71,11 @@ export function createServer({ storage = null } = {}) {
   app.use('/api/orders', ordersRouter)
   app.use('/api/orders', fulfillmentRouter)
   app.use('/api/orders', paymentsRouter)
+  // Portal messages and the read-only activity trail (reference 44326462), in the
+  // deployed mount order: /api/messages, then /api/activity and
+  // /api/orders/:id/activity (activityRouter carries the full sub-paths).
+  app.use('/api/messages', messagesRouter)
+  app.use('/api', activityRouter)
   // In-app notifications (reference 84eda073): the caller's own, created only by
   // the database's activity/message/payment triggers (02 §11-§12).
   app.use('/api/notifications', notificationsRouter)

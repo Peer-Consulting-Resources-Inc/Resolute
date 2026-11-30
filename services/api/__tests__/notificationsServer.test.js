@@ -62,6 +62,8 @@ vi.mock('../src/routes/documents.js', () => ({ documentsRouter: pass }))
 vi.mock('../src/routes/documentFiles.js', () => ({ documentFilesRouter: () => pass }))
 vi.mock('../src/routes/fulfillment.js', () => ({ fulfillmentRouter: pass }))
 vi.mock('../src/routes/payments.js', () => ({ paymentsRouter: pass }))
+vi.mock('../src/routes/messages.js', () => ({ messagesRouter: pass }))
+vi.mock('../src/routes/activity.js', () => ({ activityRouter: pass }))
 
 const { createServer } = await import('../src/server.js')
 const db = await import('../src/db.js')

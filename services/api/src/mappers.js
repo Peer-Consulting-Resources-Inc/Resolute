@@ -97,6 +97,39 @@ export function toAppDocument(r) {
   }
 }
 
+// Message row -> the portal's message shape (SupportContext): `from` is the
+// stored sender ('client' | 'support'); `mine` says whether the caller wrote it.
+// `author` is null where the caller may not see the person (production staff
+// reading a client's message).
+export function toAppMessage(r) {
+  return {
+    id: r.id,
+    clientCode: r.client_code,
+    orderId: r.order_id || null,
+    from: r.sender,
+    visibility: r.visibility,
+    text: r.body,
+    author: r.author || null,
+    mine: !!r.mine,
+    attachment: null,
+    createdAt: r.created_at,
+  }
+}
+
+// Activity row -> the portal's activity entry (OrderContext / ActivityTab).
+export function toAppEvent(r) {
+  return {
+    id: r.id,
+    orderId: r.order_id || null,
+    kind: r.kind,
+    type: r.type,
+    action: r.action,
+    actor: r.actor || null,
+    meta: r.meta || {},
+    createdAt: r.created_at,
+  }
+}
+
 // Notification row -> what the bell shows and where it leads (`target`: the
 // order, its messages, or the support conversation).
 export function toAppNotification(r) {
