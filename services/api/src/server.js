@@ -11,12 +11,15 @@ import { clientsRouter } from './routes/clients.js'
 import { adminUsersRouter } from './routes/adminUsers.js'
 import { documentsRouter } from './routes/documents.js'
 import { documentFilesRouter } from './routes/documentFiles.js'
+import { fulfillmentRouter } from './routes/fulfillment.js'
 
 // `storage` is the private documents bucket (storage.js gcsStorage), which
 // index.js builds from DOCUMENTS_BUCKET, or a test stand-in. Without one the
 // document routes that need storage answer 503 -- never a public fallback.
 export function createServer({ storage = null } = {}) {
   const app = express()
+  // A typer's commitment draft can outgrow the default 100 kB JSON limit.
+  app.use('/api/orders/:id/fulfillment', express.json({ limit: '1mb' }))
   app.use(express.json())
 
   // Liveness/readiness for Cloud Run — no auth.
@@ -62,14 +65,19 @@ export function createServer({ storage = null } = {}) {
   // the workflow-reference router does not answer for POST), /api/documents/:docId.
   app.use('/api', documentFilesRouter(storage))
   app.use('/api/orders', ordersRouter)
+  app.use('/api/orders', fulfillmentRouter)
   app.use('/api/clients', clientsRouter)
   app.use('/api/admin/users', adminUsersRouter)
 
   // Error handler. Log the real reason server-side; never leak internals to the
   // client (the Supabase provider learned this the hard way — see refusalText).
+  // A malformed or oversized request body (express.json) is the client's 4xx.
   app.use((err, _req, res, _next) => {
+    if (err && err.expose && err.status >= 400 && err.status < 500) {
+      return res.status(err.status).json({ error: 'invalid request body' })
+    }
     console.error('[api]', (err && err.message) || err)
-    res.status(500).json({ error: 'internal error' })
+    return res.status(500).json({ error: 'internal error' })
   })
 
   return app
