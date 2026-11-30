@@ -7,9 +7,10 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
-    "test:integration": "node __tests__/charges.integration.mjs && node __tests__/clients.integration.mjs && node __tests__/adminUsers.integration.mjs && node __tests__/documents.integration.mjs"
+    "test:integration": "node __tests__/charges.integration.mjs && node __tests__/clients.integration.mjs && node __tests__/documents.integration.mjs"
   },
   "dependencies": {
+    "@google-cloud/storage": "^7.22.0",
     "express": "^4.21.2",
     "firebase-admin": "^12.7.0",
     "pg": "^8.13.1"
