@@ -385,6 +385,28 @@ for shape in lineage prod; do
   drop_db "$db"
 done
 
+# ── 8d. client payments on the production SQL they rely on ───────────────
+# routes/payments.js + repositories/payments.js (reference 84eda073, rules
+# bdc36090) run on 02 §12 (payment_report, payment_verify, guard_payment_writes,
+# the billing trail), which needs §10 and §11; this repository's schema has
+# none of them. gcp/test/payments_api_functions.sql carries all three verbatim.
+section "client payments on their production SQL (verbatim fixture), as resolute_app"
+expect nonzero "the fixture refuses to run without -v disposable_test_db=1" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -d resolute_gcp_test_prod -f "$here/payments_api_functions.sql"
+new_db gcp_payments_probe resolute_gcp_test_prod >/dev/null || die "create database gcp_payments_probe"
+expect nonzero "the fixture refuses a database not named resolute_gcp_test* even with the flag" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d gcp_payments_probe -f "$here/payments_api_functions.sql"
+same "  ... and changed nothing" "$(val gcp_payments_probe "select count(*) from pg_proc where proname in ('payment_report', 'payment_verify')")" 0
+drop_db gcp_payments_probe
+for shape in lineage prod; do
+  db="resolute_gcp_test_payments_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: payments SQL applied (verbatim, reference bdc36090)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/payments_api_functions.sql"
+  existing "$db" payments.integration.mjs "$shape + fixture"
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,

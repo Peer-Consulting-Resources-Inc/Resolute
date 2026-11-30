@@ -12,6 +12,7 @@ import { adminUsersRouter } from './routes/adminUsers.js'
 import { documentsRouter } from './routes/documents.js'
 import { documentFilesRouter } from './routes/documentFiles.js'
 import { fulfillmentRouter } from './routes/fulfillment.js'
+import { paymentsRouter } from './routes/payments.js'
 
 // `storage` is the private documents bucket (storage.js gcsStorage), which
 // index.js builds from DOCUMENTS_BUCKET, or a test stand-in. Without one the
@@ -66,6 +67,7 @@ export function createServer({ storage = null } = {}) {
   app.use('/api', documentFilesRouter(storage))
   app.use('/api/orders', ordersRouter)
   app.use('/api/orders', fulfillmentRouter)
+  app.use('/api/orders', paymentsRouter)
   app.use('/api/clients', clientsRouter)
   app.use('/api/admin/users', adminUsersRouter)
 
