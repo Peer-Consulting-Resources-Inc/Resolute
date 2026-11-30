@@ -8,7 +8,7 @@ import {
   AMOUNT_LIMIT, isAmountInRange, money, raiseEventAction,
   buildPendingCharge, validateRaise, validateDecision,
 } from '../src/charges.js'
-import { resolveCharge } from '../src/repositories/charges.js'
+import { raiseCharge, resolveCharge } from '../src/repositories/charges.js'
 import { HttpError } from '../src/errors.js'
 
 describe('money / isAmountInRange', () => {
@@ -138,5 +138,47 @@ describe('resolveCharge (repository wiring)', () => {
   it('a missing procedure or notification type is NOT turned into success', async () => {
     expect(await statusOf(resolveCharge(fakeClient({ fail: { code: '42883' } }), 'RTS-1', 'chg_1', 'approved'))).toBe('unmapped')
     expect(await statusOf(resolveCharge(fakeClient({ fail: { code: '55000' } }), 'RTS-1', 'chg_1', 'approved'))).toBe('unmapped')
+  })
+})
+
+// Raise wiring (B1 §3.1 on GCP). The charge is built and appended by the database
+// (gcp_raise_order_charge, SECURITY INVOKER: the orders UPDATE policies decide),
+// which also records the activity line -- on GCP production via the
+// orders_charge_activity trigger, because session roles cannot write order_events
+// there. Pinned: the API issues that one call (never its own UPDATE or
+// order_events INSERT), returns the fresh order, and maps each refusal.
+const raiseClient = ({ fail } = {}) => {
+  const calls = []
+  return {
+    calls,
+    async query(sql, params) {
+      calls.push({ sql, params })
+      if (/gcp_raise_order_charge/.test(sql)) {
+        if (fail) throw Object.assign(new Error(fail.message || 'refused'), { code: fail.code })
+        return { rows: [{ charge: { id: 'chg_x', status: 'pending' } }] }
+      }
+      if (/from public\.orders o/.test(sql)) return { rows: [{ id: 'RTS-1', workflow: {}, completed_dates: {}, completed_by: {} }] }
+      throw new Error(`unexpected query: ${sql}`)
+    },
+  }
+}
+
+describe('raiseCharge (repository wiring)', () => {
+  it('raises through gcp_raise_order_charge with the validated values only, then returns the order', async () => {
+    const c = raiseClient()
+    const order = await raiseCharge(c, 'RTS-1', { label: 'Extra county', amount: 25 })
+    expect(c.calls[0]).toEqual({ sql: 'select public.gcp_raise_order_charge($1, $2, $3) as charge', params: ['RTS-1', 'Extra county', 25] })
+    expect(c.calls.some((x) => /insert into public\.order_events|update public\.orders/i.test(x.sql))).toBe(false)
+    expect(order.id).toBe('RTS-1')
+  })
+  it('maps refusals: P0002 -> 404, 42501 -> 403, 22023 -> 422 (message kept, prefix dropped)', async () => {
+    expect(await statusOf(raiseCharge(raiseClient({ fail: { code: 'P0002' } }), 'RTS-1', { label: 'x', amount: 1 }))).toBe(404)
+    expect(await statusOf(raiseCharge(raiseClient({ fail: { code: '42501' } }), 'RTS-1', { label: 'x', amount: 1 }))).toBe(403)
+    const err = await raiseCharge(raiseClient({ fail: { code: '22023', message: 'gcp_raise_order_charge: label must be 1-120 characters' } }),
+      'RTS-1', { label: 'x', amount: 1 }).catch((e) => e)
+    expect([err.status, err.message]).toEqual([422, 'label must be 1-120 characters'])
+  })
+  it('a missing function or any other failure is NOT turned into success', async () => {
+    expect(await statusOf(raiseCharge(raiseClient({ fail: { code: '42883' } }), 'RTS-1', { label: 'x', amount: 1 }))).toBe('unmapped')
   })
 })

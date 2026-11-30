@@ -440,6 +440,41 @@ for shape in lineage prod; do
   drop_db "$db"
 done
 
+# ── 8g. additional fees on the production activity model (20261201000000) ──
+# On resolute_live the fee functions of 20261124000000 fail closed: session roles
+# may not write order_events, and a kind-less audit row is dropped. 20261201000000
+# records the fee trail from the committed change (orders_charge_activity) and
+# keeps staff from deciding a fee (guard_charge_resolution). Proven here on fresh
+# copies carrying the production SQL (02 §10-§12, verbatim fixture): refused where
+# the model is absent, then dry run / apply / re-apply, the fee suite, and the
+# existing suites again on the SAME copy, so the new triggers break nothing.
+section "fees on the production activity model (20261201000000), as resolute_app"
+FEES_MIG="$gcp/migrations/20261201000000_charge_activity_on_gcp.sql"
+expect nonzero "20261201000000 refuses a database without the production activity model" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v apply=true -v confirm_db=resolute_gcp_test_prod -d resolute_gcp_test_prod -f "$FEES_MIG"
+says "  ... naming what is missing" "not on the GCP activity model"
+for shape in lineage prod; do
+  db="resolute_gcp_test_fees_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: 02 §10-§12 applied (verbatim, reference bdc36090)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/payments_api_functions.sql"
+  fm() { PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" PGDATABASE="$db" CONFIRM_DATABASE="${CONFIRM:-}" bash "$gcp/migrate.sh" "$@" "$FEES_MIG"; }
+  expect 0 "$shape copy: 20261201000000 dry run" fm
+  says "  ... rolled back" "DRY RUN -- rolled back"
+  CONFIRM="$db" expect 0 "$shape copy: 20261201000000 apply (post-check included)" fm --apply
+  says "  ... and its post-conditions held" "post-conditions ok"
+  CONFIRM="$db" expect 0 "$shape copy: 20261201000000 re-apply is idempotent" fm --apply
+  expect 0 "$shape copy: fee suite (raise, decide, audit, notifications, guards, concurrency, client creation)" \
+    env DB_HOST=127.0.0.1 DB_PORT="$PORT" DB_NAME="$db" DB_USER=resolute_app DB_PASSWORD="$APP_PW" \
+        GCP_IT_OWNER_USER=cloudsql_owner GCP_IT_OWNER_PASSWORD="$OWNER_PW" node "$repo/services/api/__tests__/fees.gcp.integration.mjs"
+  okn=$(grep -c '✓' <<<"$LAST_OUT"); failn=$(grep -c '\*\*\* FAIL' <<<"$LAST_OUT")
+  if [ "$okn" -gt 0 ] && [ "$failn" -eq 0 ]; then ok "  ... $okn of its own checks passed, 0 failed"; else bad "  ... its own checks: $okn passed, $failn failed" "$LAST_OUT"; fi
+  for f in payments notifications messaging; do
+    existing "$db" "$f.integration.mjs" "$shape + fixture + 20261201000000"
+  done
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,
