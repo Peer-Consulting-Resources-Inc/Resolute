@@ -363,6 +363,28 @@ for shape in lineage prod; do
   drop_db "$db"
 done
 
+# ── 8c. stored order documents on the production SQL they rely on ──────────
+# routes/documentFiles.js + repositories/documents.js (reference 84eda073) run on
+# 02 §10 (order_documents, document_* functions, guard_order_documents), which
+# this repository's schema lacks. gcp/test/documents_api_functions.sql carries it
+# verbatim; storage is an in-memory stand-in -- no bucket, no credentials.
+section "stored documents on their production SQL (verbatim fixture), as resolute_app"
+expect nonzero "the fixture refuses to run without -v disposable_test_db=1" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -d resolute_gcp_test_prod -f "$here/documents_api_functions.sql"
+new_db gcp_documents_probe resolute_gcp_test_prod >/dev/null || die "create database gcp_documents_probe"
+expect nonzero "the fixture refuses a database not named resolute_gcp_test* even with the flag" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d gcp_documents_probe -f "$here/documents_api_functions.sql"
+same "  ... and changed nothing" "$(val gcp_documents_probe "select count(*) from pg_class where relname = 'order_documents'")" 0
+drop_db gcp_documents_probe
+for shape in lineage prod; do
+  db="resolute_gcp_test_documents_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: order-documents SQL applied (verbatim, reference 9d167690)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/documents_api_functions.sql"
+  existing "$db" documentFiles.integration.mjs "$shape + fixture"
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,

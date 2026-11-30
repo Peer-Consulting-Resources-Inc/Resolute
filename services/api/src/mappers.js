@@ -76,3 +76,23 @@ export function toAdminUser(r) {
     updatedAt: r.updated_at || null,
   }
 }
+
+// Stored document row -> the app's document reference (the shape the portal's
+// upload components and order workflows carry: id, name, type, size, status),
+// plus its kind and order. Never the storage object name or checksum.
+const DOC_KIND = { 'application/pdf': 'pdf', 'application/msword': 'word',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'word' }
+export function toAppDocument(r) {
+  return {
+    id: r.id,
+    documentId: r.id,
+    orderId: r.order_id,
+    kind: r.kind,
+    name: r.filename,
+    type: DOC_KIND[r.content_type] || 'other',
+    contentType: r.content_type,
+    size: Number(r.size_bytes),
+    status: 'done',
+    uploadedAt: r.stored_at || null,
+  }
+}

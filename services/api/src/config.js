@@ -15,6 +15,19 @@ function dbHost() {
   return '127.0.0.1'
 }
 
+// The PRIVATE Cloud Storage bucket for order documents, reached with Application
+// Default Credentials. The reference config.js rule (ddc34f17): trimmed, and a
+// set-but-invalid name stops the process. Unset means the document routes
+// answer 503 -- there is no local or in-memory fallback. (The reference also
+// refuses to start in production without it; that is not ported here, so an
+// image deployed without DOCUMENTS_BUCKET fails closed per request instead.)
+const BUCKET = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/
+function documentsBucket() {
+  const v = String(process.env.DOCUMENTS_BUCKET || '').trim() || null
+  if (v && !BUCKET.test(v)) throw new Error('DOCUMENTS_BUCKET is not a valid bucket name')
+  return v
+}
+
 export const config = {
   port: Number(process.env.PORT || 8080),
   db: {
@@ -27,4 +40,5 @@ export const config = {
   },
   // Verified against this project's Firebase tokens.
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || null,
+  documentsBucket: documentsBucket(),
 }

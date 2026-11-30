@@ -10,8 +10,12 @@ import { chargesRouter } from './routes/charges.js'
 import { clientsRouter } from './routes/clients.js'
 import { adminUsersRouter } from './routes/adminUsers.js'
 import { documentsRouter } from './routes/documents.js'
+import { documentFilesRouter } from './routes/documentFiles.js'
 
-export function createServer() {
+// `storage` is the private documents bucket (storage.js gcsStorage), which
+// index.js builds from DOCUMENTS_BUCKET, or a test stand-in. Without one the
+// document routes that need storage answer 503 -- never a public fallback.
+export function createServer({ storage = null } = {}) {
   const app = express()
   app.use(express.json())
 
@@ -54,6 +58,9 @@ export function createServer() {
   // auth gate above, so req.user is set.
   app.use('/api/orders/:orderId/charges', chargesRouter)
   app.use('/api/orders/:orderId/documents', documentsRouter)
+  // Stored documents (routes/documentFiles.js): upload on the path above (which
+  // the workflow-reference router does not answer for POST), /api/documents/:docId.
+  app.use('/api', documentFilesRouter(storage))
   app.use('/api/orders', ordersRouter)
   app.use('/api/clients', clientsRouter)
   app.use('/api/admin/users', adminUsersRouter)

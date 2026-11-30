@@ -35,6 +35,7 @@ vi.mock('../src/routes/charges.js', () => ({ chargesRouter: (_req, _res, next) =
 vi.mock('../src/routes/clients.js', () => ({ clientsRouter: (_req, _res, next) => next() }))
 vi.mock('../src/routes/adminUsers.js', () => ({ adminUsersRouter: (_req, _res, next) => next() }))
 vi.mock('../src/routes/documents.js', () => ({ documentsRouter: (_req, _res, next) => next() }))
+vi.mock('../src/routes/documentFiles.js', () => ({ documentFilesRouter: () => (_req, _res, next) => next() }))
 
 const { createServer } = await import('../src/server.js')
 const db = await import('../src/db.js')
