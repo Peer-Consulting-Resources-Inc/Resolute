@@ -13,6 +13,7 @@ import { documentsRouter } from './routes/documents.js'
 import { documentFilesRouter } from './routes/documentFiles.js'
 import { fulfillmentRouter } from './routes/fulfillment.js'
 import { paymentsRouter } from './routes/payments.js'
+import { notificationsRouter } from './routes/notifications.js'
 
 // `storage` is the private documents bucket (storage.js gcsStorage), which
 // index.js builds from DOCUMENTS_BUCKET, or a test stand-in. Without one the
@@ -68,6 +69,9 @@ export function createServer({ storage = null } = {}) {
   app.use('/api/orders', ordersRouter)
   app.use('/api/orders', fulfillmentRouter)
   app.use('/api/orders', paymentsRouter)
+  // In-app notifications (reference 84eda073): the caller's own, created only by
+  // the database's activity/message/payment triggers (02 §11-§12).
+  app.use('/api/notifications', notificationsRouter)
   app.use('/api/clients', clientsRouter)
   app.use('/api/admin/users', adminUsersRouter)
 

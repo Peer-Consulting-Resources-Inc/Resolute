@@ -96,3 +96,19 @@ export function toAppDocument(r) {
     uploadedAt: r.stored_at || null,
   }
 }
+
+// Notification row -> what the bell shows and where it leads (`target`: the
+// order, its messages, or the support conversation).
+export function toAppNotification(r) {
+  return {
+    id: r.id,
+    kind: r.kind,
+    orderId: r.order_id || null,
+    target: r.target,
+    title: r.title,
+    body: r.body || null,
+    createdAt: r.created_at,
+    readAt: r.read_at || null,
+    read: !!r.read_at,
+  }
+}

@@ -407,6 +407,23 @@ for shape in lineage prod; do
   drop_db "$db"
 done
 
+# ── 8e. in-app notifications and messaging on the production SQL ─────────
+# routes/notifications.js + repositories/notifications.js (reference 84eda073,
+# rules 348f5583) read and mark 02 §11.3 (notifications, notifications_mark_*);
+# the rows themselves come only from the §11.4 / §12.3 triggers (orders,
+# documents, messages, payments). payments_api_functions.sql already carries
+# §10-§12 verbatim, so the same fixture is applied to a FRESH copy of each
+# shape (not the payments copy) and the notifications suite runs there.
+section "notifications + messaging on their production SQL (verbatim fixture), as resolute_app"
+for shape in lineage prod; do
+  db="resolute_gcp_test_notifications_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: 02 §10-§12 applied (verbatim, reference bdc36090)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/payments_api_functions.sql"
+  existing "$db" notifications.integration.mjs "$shape + fixture"
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,
