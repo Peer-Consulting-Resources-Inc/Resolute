@@ -339,6 +339,30 @@ for f in charges clients documents; do
   existing resolute_gcp_test_prod "$f.integration.mjs" "prod shape"
 done
 
+# ── 8b. the orders API on the production SQL it relies on ──────────────────
+# routes/orders.js (reference 84eda073) writes messages and production saves
+# through production SQL this repository's schema lacks: 02 §11.1 (message
+# guard), §12.2 (guard_payment_writes), §14 (client_contacts.archived_at).
+# gcp/test/orders_api_functions.sql carries those verbatim; it is applied to a
+# disposable copy of EACH shape, and the orders suite runs there as resolute_app.
+section "orders API on its production SQL dependencies (verbatim fixture), as resolute_app"
+expect nonzero "the fixture refuses to run without -v disposable_test_db=1" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -d resolute_gcp_test_prod -f "$here/orders_api_functions.sql"
+new_db gcp_orders_probe resolute_gcp_test_prod >/dev/null || die "create database gcp_orders_probe"
+expect nonzero "the fixture refuses a database not named resolute_gcp_test* even with the flag" \
+  env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d gcp_orders_probe -f "$here/orders_api_functions.sql"
+same "  ... and changed nothing" \
+  "$(val gcp_orders_probe "select count(*) from information_schema.columns where table_name = 'support_messages' and column_name = 'request_id'")" 0
+drop_db gcp_orders_probe
+for shape in lineage prod; do
+  db="resolute_gcp_test_orders_$shape"
+  new_db "$db" "resolute_gcp_test_$shape" >/dev/null || die "create database $db"
+  expect 0 "$shape copy: orders-API dependencies applied (verbatim, reference 9d167690)" \
+    env PGUSER=cloudsql_owner PGPASSWORD="$OWNER_PW" psql -X -q -v ON_ERROR_STOP=1 -v disposable_test_db=1 -d "$db" -f "$here/orders_api_functions.sql"
+  existing "$db" orders.integration.mjs "$shape + fixture"
+  drop_db "$db"
+done
+
 # ── 9. account administration: production SQL, real authorization ─────────
 # The auth.* account functions exactly as production defines them (verbatim
 # extracts, gcp/test/account_functions.sql) on a fresh production-shaped copy,

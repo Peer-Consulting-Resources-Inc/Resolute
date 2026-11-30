@@ -14,3 +14,12 @@ export async function getOwnProfile(client, id) {
   )
   return rows[0] || null
 }
+
+// The caller's authority, from the database's status-aware helpers -- never the
+// token or the request -- read in the same transaction as the work it gates.
+export async function callerAuthority(client) {
+  const { rows } = await client.query(
+    'select public.is_admin() as admin, public.can_work_production() as production, public.my_client_code() as client_code',
+  )
+  return rows[0]
+}
