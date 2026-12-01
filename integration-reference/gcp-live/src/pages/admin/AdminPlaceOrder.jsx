@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { ClipboardList, Send, ChevronLeft } from 'lucide-react'
 import { useOrders } from '../../context/OrderContext'
 import { useAuth } from '../../context/AuthContext'
-import { useClients, clientLabelOf } from '../../lib/useClients'
+import { useClients, clientLabelOf, createClient, COMPANY_MAX } from '../../lib/useClients'
+import { clientCreationAvailable } from '../../lib/backend'
 import { useContacts } from '../../lib/useContacts'
 import { US_STATES, stateName } from '../../data/mockData'
 import { PRODUCTS } from '../../data/products'
@@ -18,6 +19,30 @@ const Label = ({ children }) => (
   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>{children}</label>
 )
 const Opt = ({ children }) => <span style={{ textTransform:'none', opacity:.6 }}> {children}</span>
+
+// "+ New client…": Admin match-or-create a client by company name (the API's
+// POST /api/clients, offered only when the build enables it). What happens next
+// depends only on the server's answer:
+//   created   -> the new client is selected;
+//   matched   -> the existing client is selected, and Admin is told so;
+//   ambiguous -> several existing clients match: they are listed, nothing is
+//                selected, and Admin picks the right one from the list.
+export const NEW_CLIENT = '__new__'
+export function clientCreationOutcome(result, clients, company = '') {
+  const label = (code) => { const n = clientLabelOf(clients, code); return n && n !== code ? `${n} (${code})` : code }
+  if (result && result.status === 'created' && result.code) {
+    return { select: result.code, tone: 'ok', text: `Created ${result.name || company} (${result.code}) and selected it.` }
+  }
+  if (result && result.status === 'matched' && result.code) {
+    return { select: result.code, tone: 'info', text: `${result.name || company} (${result.code}) already exists — selected the existing client. Nothing new was created.` }
+  }
+  if (result && result.status === 'ambiguous' && Array.isArray(result.codes)) {
+    return { select: null, tone: 'warn', codes: result.codes,
+      text: `Several existing clients match “${company}”: ${result.codes.map(label).join(', ')}. Nothing was created — pick the right one from the list.` }
+  }
+  return { select: null, tone: 'error', text: 'Company not created: unexpected answer from the service — nothing was confirmed.' }
+}
+const NOTE_TONE = { ok: ['#15803d', '#f0fdf4'], info: ['#1d4ed8', '#eff6ff'], warn: ['#b45309', '#fffbeb'], error: ['#b91c1c', '#fef2f2'] }
 
 export default function AdminPlaceOrder() {
   const navigate = useNavigate()
@@ -36,6 +61,31 @@ export default function AdminPlaceOrder() {
 
   // Selecting the client resets the placer (the directory is per-company).
   const pickClient = (code) => { setClientCode(code); setF(s => ({ ...s, placedById:'', contactName:'', email:'', phone:'', title:'', marketingOptIn:false })) }
+  // null = pick an existing client; { company, contact, email } = the new-client form.
+  const [newClient, setNewClient] = useState(null)
+  const [creating, setCreating] = useState(false)
+  const [clientNote, setClientNote] = useState(null)
+  const chooseClient = (value) => {
+    setClientNote(null)
+    if (value === NEW_CLIENT) { setNewClient({ company:'', contact:'', email:'' }); pickClient('') }
+    else { setNewClient(null); pickClient(value) }
+  }
+  const newCompany = newClient ? newClient.company.trim() : ''
+  const canCreate = !!newCompany && newCompany.length <= COMPANY_MAX && !creating
+  const submitNewClient = async () => {
+    if (!canCreate) return
+    setCreating(true); setClientNote(null)
+    try {
+      const outcome = clientCreationOutcome(await createClient(newClient), clients, newCompany)
+      if (outcome.select) { pickClient(outcome.select); setNewClient(null) }
+      else if (outcome.tone === 'warn') setNewClient(null)
+      setClientNote(outcome)
+    } catch (e) {
+      setClientNote({ tone: 'error', text: e.message })
+    } finally {
+      setCreating(false)
+    }
+  }
   const pickContact = (id) => {
     const c = contacts.find(x => x.id === id)
     if (!c) { set('placedById', ''); return }
@@ -97,10 +147,47 @@ export default function AdminPlaceOrder() {
       <div className="glass-card p-5 space-y-4" style={{ background:'#fff', border:'1px solid #E6EBF2', borderRadius:12 }}>
         <div>
           <Label>Client *</Label>
-          <select value={clientCode} onChange={e => pickClient(e.target.value)} className="input-field text-sm">
+          <select value={newClient ? NEW_CLIENT : clientCode} onChange={e => chooseClient(e.target.value)} className="input-field text-sm" disabled={creating}>
             <option value="">Select a client…</option>
             {clients.map(c => <option key={c.code} value={c.code}>{c.name ? `${c.name} (${c.code})` : c.code}</option>)}
+            {clientCreationAvailable && <option value={NEW_CLIENT}>+ New client…</option>}
           </select>
+          {newClient && (
+            <div className="space-y-3 p-3 mt-2 rounded-xl" style={{ background:'#F6F8FC', border:'1px solid #E6EBF2' }}>
+              <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color:'#5C6E8C' }}>New client</div>
+              <div>
+                <Label>Company name *</Label>
+                <input value={newClient.company} onChange={e => setNewClient(n => ({ ...n, company: e.target.value }))} maxLength={COMPANY_MAX}
+                  placeholder="e.g. Harborline Title Co" className="input-field text-sm" disabled={creating} />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>Contact<Opt>(optional)</Opt></Label>
+                  <input value={newClient.contact} onChange={e => setNewClient(n => ({ ...n, contact: e.target.value }))}
+                    placeholder="Full name" className="input-field text-sm" disabled={creating} />
+                </div>
+                <div>
+                  <Label>Email<Opt>(optional)</Opt></Label>
+                  <input type="email" value={newClient.email} onChange={e => setNewClient(n => ({ ...n, email: e.target.value }))}
+                    placeholder="name@company.com" className="input-field text-sm" disabled={creating} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button type="button" onClick={submitNewClient} disabled={!canCreate}
+                  className="text-sm font-semibold px-3 py-2 rounded-lg text-white"
+                  style={{ background: ROLE_COLOR, opacity: canCreate ? 1 : 0.5, cursor: canCreate ? 'pointer' : 'not-allowed' }}>
+                  {creating ? 'Creating…' : 'Create client'}
+                </button>
+                <button type="button" onClick={() => chooseClient('')} disabled={creating}
+                  className="text-sm font-semibold px-3 py-2 rounded-lg" style={{ color:'#5C6E8C' }}>Cancel</button>
+                <span className="text-[11px]" style={{ color:'#9AA8BF' }}>If the company already exists it is matched, not duplicated.</span>
+              </div>
+            </div>
+          )}
+          {clientNote && (
+            <p role={clientNote.tone === 'error' ? 'alert' : 'status'} className="text-xs mt-2 px-3 py-2 rounded-lg"
+              style={{ color: NOTE_TONE[clientNote.tone][0], background: NOTE_TONE[clientNote.tone][1] }}>{clientNote.text}</p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
