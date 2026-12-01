@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Plus, Check, X, Clock } from 'lucide-react'
-import { isAmountInRange } from '@domain'
+import { isAmountInRange, chargesOf, approvedChargesTotal } from '@domain'
 import { useOrders } from '../context/OrderContext'
 import { feesAvailable } from '../lib/backend'
 import { money } from '../lib/billing'
@@ -15,12 +15,12 @@ import { money } from '../lib/billing'
 // and shows only once stored: inputs clear only on success, a refusal is shown
 // here, and nothing is changed on screen until the server answers. Renders
 // nothing when this build does not offer fees (feesAvailable), and nothing for
-// a client until a fee exists. The billing-owner payment path is untouched.
+// a client until a fee exists. An approved fee is added to the order's invoice
+// (invoiceTotal); the billing-owner payment path is untouched.
 
 export const RAISE_LABEL_MAX = 120
-export const feesOf = (order) => (Array.isArray(order?.workflow?.pendingCharges) ? order.workflow.pendingCharges : [])
-export const approvedTotalOf = (order) =>
-  feesOf(order).filter((c) => c && c.status === 'approved').reduce((s, c) => s + (Number(c.amount) || 0), 0)
+export const feesOf = chargesOf
+export const approvedTotalOf = approvedChargesTotal
 // The server's rule (services/api/src/charges.js validateRaise), checked here
 // only so the button can say whether it would be accepted.
 export const raiseInputOk = (label, amount) => {
@@ -85,7 +85,7 @@ export default function OrderCharges({ order, mode = 'staff', canRaise = false, 
       <div className="flex items-center justify-between gap-3 mb-2.5">
         <div className="text-[11px] font-semibold uppercase tracking-[0.12em]" style={{ color: '#3D5171' }}>Additional fees</div>
         {approved > 0 && (
-          <div className="text-[11px]" style={{ color: '#15803d' }}><span className="font-semibold">{money(approved)}</span> approved</div>
+          <div className="text-[11px]" style={{ color: '#15803d' }}><span className="font-semibold">{money(approved)}</span> approved · added to invoice</div>
         )}
       </div>
 
@@ -128,7 +128,7 @@ export default function OrderCharges({ order, mode = 'staff', canRaise = false, 
 
       {mode === 'client' && (
         <p className="text-[11px] mt-2.5 leading-snug" style={{ color: '#5C6E8C' }}>
-          Approving a fee authorizes Resolute to bill it. It is not a payment, and declining does not hold up your order.
+          Approving a fee authorizes Resolute to bill it — it is added to this order's invoice. It is not a payment, and declining does not hold up your order.
         </p>
       )}
 

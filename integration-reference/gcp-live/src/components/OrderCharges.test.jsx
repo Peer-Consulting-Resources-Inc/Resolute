@@ -39,11 +39,11 @@ describe('what each viewer sees', () => {
     expect(out).toContain('not a payment')
   })
 
-  it('a decided fee shows its status, not buttons; the approved total is shown without an invoice claim', () => {
+  it('a decided fee shows its status, not buttons; the approved total is shown as added to the invoice', () => {
     const out = html({ order: order([APPROVED]), mode: 'client' })
     expect(out).toContain('Approved'); expect(out).not.toContain('Decline')
-    expect(out).toContain('$40.00</span> approved')
-    expect(out.toLowerCase()).not.toContain('invoice')
+    expect(out).toContain('$40.00</span> approved · added to invoice')
+    expect(out).toContain('added to this order&#x27;s invoice')
   })
 
   it('staff see who raised each fee; the raise form only with canRaise', () => {

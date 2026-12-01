@@ -13,12 +13,14 @@ import { isSupabaseConfigured, fetchClientTerms, saveClientTerms } from './backe
 import {
   money, invoiceNumber, TERMS, termByKey, PAY_STATUS, paymentOf, payStatusOf,
   isBillable, dueDate, isOverdue, buildPayment, confirmPayment, bouncePayment,
-  invoiceTotal, addDays,
+  invoiceTotal, invoiceBaseTotal, addDays,
+  chargesOf, pendingChargesOf, hasPendingCharges, approvedChargesOf, approvedChargesTotal,
 } from '@domain'
 
 export {
   money, invoiceNumber, TERMS, termByKey, PAY_STATUS, paymentOf, payStatusOf,
   isBillable, dueDate, isOverdue, buildPayment, confirmPayment, bouncePayment,
+  chargesOf, pendingChargesOf, hasPendingCharges, approvedChargesOf, approvedChargesTotal,
 }
 
 // ── Remittance details (PLACEHOLDERS — fill in real values here later) ──────
@@ -70,6 +72,9 @@ export const canConfirmPayments = (user) =>
 // computation; this binding supplies the catalogue. Quote-only products with no
 // fixed price fall back to a flat estimate inside invoiceTotal.
 export const invoiceAmount = (o) => invoiceTotal(o, { catalogue: PRODUCT_PRICE })
+// The same without client-approved additional fees -- the order's own line on
+// an itemised invoice; the fees are listed beside it (invoiceAmount = both).
+export const invoiceBaseAmount = (o) => invoiceBaseTotal(o, { catalogue: PRODUCT_PRICE })
 
 export const clientCodeOf = (o) => o.clientCode || clientByName(o.client)?.code || null
 

@@ -46,19 +46,48 @@ export const addDays = (iso: string | null | undefined, days: number): string | 
   return d.toISOString().slice(0, 10)
 }
 
+// ── Additional fees (raised by staff, decided by the owning client) ──────────
+// workflow.pendingCharges, written only by the API's fee endpoints. A fee
+// discovered after the base quote -- an extra county, a rush of documents --
+// that the CLIENT must approve before it can bill:
+//   * Raising bills nothing; approving is consent to bill, NEVER a payment
+//     (the billing-owner confirmation path is untouched -- an approved fee is
+//     still outstanding until paid).
+//   * Declining is non-blocking: the fee simply never joins the total.
+export type ChargeStatus = 'pending' | 'approved' | 'declined'
+export interface Charge {
+  id: string; label: string; amount: number
+  raisedBy?: string; raisedByRole?: string; raisedAt?: string
+  status: ChargeStatus; resolvedAt?: string | null
+}
+export const chargesOf = (order?: Order | null): Charge[] =>
+  Array.isArray(order?.workflow?.pendingCharges) ? (order!.workflow!.pendingCharges as Charge[]).filter(Boolean) : []
+export const pendingChargesOf = (order?: Order | null): Charge[] => chargesOf(order).filter(c => c.status === 'pending')
+export const hasPendingCharges = (order?: Order | null): boolean => pendingChargesOf(order).length > 0
+export const approvedChargesOf = (order?: Order | null): Charge[] => chargesOf(order).filter(c => c.status === 'approved')
+// Only APPROVED fees bill; pending and declined never count. Coerced with
+// Number() so a stored string can never concatenate.
+export const approvedChargesTotal = (order?: Order | null): number =>
+  approvedChargesOf(order).reduce((s, c) => s + (Number(c.amount) || 0), 0)
+
 // ── Invoice amount ────────────────────────────────────────────────────────────
 // The authoritative invoice computation shared by the UI and (soon) the server.
-// Precedence: an admin/typer-set invoiceAmount, else the catalogue price for the
-// order type, else a flat fallback; a rush order adds a surcharge. Coerced with
+// Base precedence: an admin/typer-set invoiceAmount, else the catalogue price
+// for the order type, else a flat fallback; a rush order adds a surcharge.
+// Client-APPROVED additional fees are added ON TOP of that base: the typer's
+// stamped invoiceAmount is computed from the typer's own invoice lines and never
+// reads pendingCharges, so an approved fee is counted exactly once. Coerced with
 // Number() so a stored string can never concatenate.
 export interface InvoiceOpts { catalogue?: Record<string, number>; fallback?: number; rushSurcharge?: number }
-export const invoiceTotal = (
+export const invoiceBaseTotal = (
   order: Order,
   { catalogue = {}, fallback = 125, rushSurcharge = 50 }: InvoiceOpts = {},
 ): number => {
   const base = order.workflow?.invoiceAmount ?? catalogue[order.type as string] ?? fallback
   return (Number(base) || 0) + (order.priority === 'rush' ? rushSurcharge : 0)
 }
+export const invoiceTotal = (order: Order, opts: InvoiceOpts = {}): number =>
+  invoiceBaseTotal(order, opts) + approvedChargesTotal(order)
 export const invoiceNumber = (order: Pick<Order, 'id'>): string => `INV-${order.id}`
 
 // ── Payment state ─────────────────────────────────────────────────────────────
