@@ -1,0 +1,9 @@
+# Only package.json, package-lock.json and src/ go into the image (see
+# Dockerfile); keep everything else -- local installs, tests, any .env -- out of
+# the build context entirely.
+node_modules
+__tests__
+.env
+.env.*
+*.log
+README.md
