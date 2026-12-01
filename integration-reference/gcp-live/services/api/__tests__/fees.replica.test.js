@@ -25,6 +25,9 @@ const ON = /^resolute_gcp_test/.test(process.env.DB_NAME || '') && !!process.env
 
 describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', () => {
   const O1 = 'RTS-REPL-TYPING', O2 = 'RTS-REPL-INTAKE', O3 = 'RTS-REPL-DONE'
+  // An abstractor-routed order carries a vendor fee (workflow.abstractorFee),
+  // which only the payout endpoints may change (orders_guard_payout_writes).
+  const ABSTRACTOR_FEE = { vendor: 'V01', amount: 60, status: 'accrued', setBy: 'Super Admin', setAt: '2026-11-30' }
   const IDS = [O1, O2, O3]
   let owner, server, base, closePool, withUserClaims, P = {}, feeA, feeB
   const own = async (text, params) => (await owner.query(text, params)).rows
@@ -70,8 +73,9 @@ describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', 
     for (const [k, v] of Object.entries(P)) if (!v) throw new Error(`missing demo profile ${k} (seed gcp/test/identities.sql + fixtures.sql)`)
     await wipe()
     await owner.query(`insert into public.orders (id, client_code, state, county, type, status, assigned_to, assigned_user_id, typer, progress, created, completed_dates, workflow)
-      values ($1,$2,'FL','Fee','Full Search','typing','user',$3,$4,60,current_date,'{"screener":"2026-11-01","examiner":"2026-11-02"}','{"confirmed":true,"invoiceAmount":150,"payment":{"status":"unpaid","method":"ach"}}')`,
-      [O1, P.client.client_code, P.typer.id, P.typer.name])
+      values ($1,$2,'FL','Fee','Full Search','typing','user',$3,$4,60,current_date,'{"screener":"2026-11-01","examiner":"2026-11-02"}',$5)`,
+      [O1, P.client.client_code, P.typer.id, P.typer.name, JSON.stringify({ confirmed: true, invoiceAmount: 150, searchAssignment: 'abs',
+        abstractorFee: ABSTRACTOR_FEE, payment: { status: 'unpaid', method: 'ach' } })])
     // The typer's Title Search Document, as the upload route stores it: the
     // stage-document guard requires it before typing can complete.
     await owner.query(`with d as (select gen_random_uuid() as id)
@@ -163,6 +167,10 @@ describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', 
     expect(r.status).toBe(403); expect(r.body.error).toMatch(/fee endpoints/)
     const added = await save(admin, { ...order, workflow: { ...order.workflow, pendingCharges: [...order.workflow.pendingCharges, { id: 'chg_forged', label: 'x', amount: 999, status: 'approved' }] } })
     expect(added.status).toBe(403)
+    // The vendor fee is guarded the same way, by the database itself
+    // (orders_guard_payout_writes): a save changing it is refused (42501 -> 403).
+    const vendor = await save(admin, { ...order, workflow: { ...order.workflow, abstractorFee: { ...ABSTRACTOR_FEE, amount: 6000 } } })
+    expect(vendor.status, JSON.stringify(vendor.body)).toBe(403)
     expect((await stored(O1)).workflow).toEqual(before.workflow)
   })
 
@@ -214,6 +222,8 @@ describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', 
     const r = await save(admin, { ...order, workflow: { ...order.workflow, invoiceVisibleToClient: true } })
     expect(r.status, JSON.stringify(r.body)).toBe(200)
     expect(r.body.workflow.pendingCharges.map((c) => c.status)).toEqual(['approved', 'declined'])
+    // Every fee raise, decision and staff save above left the vendor fee as stored.
+    expect((await stored(O1)).workflow.abstractorFee).toEqual(ABSTRACTOR_FEE)
   })
 
   it('reports what the guards do to a fee on a delivered order and at the amount limit', async () => {
