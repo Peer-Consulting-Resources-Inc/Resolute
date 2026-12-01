@@ -194,6 +194,18 @@ describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', 
     expect(bell).toEqual(expect.arrayContaining(['charge.approved', 'charge.declined']))
     const outbox = await own(`select type_key, count(*)::int n from public.notification_outbox where order_id = $1 group by 1 order by 1`, [O1]).catch((e) => [{ error: e.message }])
     console.log(`[replica] outbox on ${O1}: ${JSON.stringify(outbox)}`)
+    // resolute_live's order_events_email fires on stage.completed only: the one
+    // completion above queues order.progress once per eligible recipient (the
+    // same selection as live's email_enqueue, minus the actor); the fee events
+    // queue none of it.
+    const eligible = (await own(`select count(*)::int n from public.profiles p
+      join public.notification_types t on t.key = 'order.progress'
+      left join public.notification_preferences np on np.profile_id = p.id and np.type_key = t.key
+      where p.role = any (t.default_roles) and p.role <> 'client' and p.status = 'active'
+        and coalesce(btrim(p.email), '') <> '' and p.id <> $1 and coalesce(np.mode, t.default_mode) <> 'off'`, [P.typer.id]))[0].n
+    const byType = Object.fromEntries(outbox.map((r) => [r.type_key, r.n]))
+    expect(eligible).toBeGreaterThan(0)
+    expect(byType['order.progress']).toBe(eligible)
   })
 
   it('after the decisions, an Admin save carrying the decided fees unchanged works', async () => {
