@@ -12,6 +12,8 @@ import { messagesRouter } from './routes/messages.js'
 import { activityRouter } from './routes/activity.js'
 import { notificationsRouter } from './routes/notifications.js'
 import { paymentsRouter } from './routes/payments.js'
+import { chargesRouter } from './routes/charges.js'
+import { clientCreationRouter } from './routes/clientCreation.js'
 import { companiesRouter } from './routes/companies.js'
 import { billingRouter } from './routes/billing.js'
 import { notificationSettingsRouter } from './routes/notificationSettings.js'
@@ -48,6 +50,7 @@ export function createServer({ storage = config.documentsBucket ? gcsStorage(con
   })
 
   app.use('/api/me', meRouter)
+  app.use('/api/orders/:orderId/charges', chargesRouter)   // additional fees: raise (staff), resolve (owning client)
   app.use('/api/orders', ordersRouter)
   app.use('/api/orders', fulfillmentRouter)
   app.use('/api/orders', paymentsRouter)
@@ -58,6 +61,7 @@ export function createServer({ storage = config.documentsBucket ? gcsStorage(con
   app.use('/api/admin/users', adminUsersRouter)
   app.use('/api/profiles', profilesRouter)
   app.use('/api/clients', clientsRouter)
+  app.use('/api/clients', clientCreationRouter)            // POST: Admin match-or-create a client
   app.use('/api', companiesRouter)
   app.use('/api', billingRouter)
   app.use('/api', notificationSettingsRouter)

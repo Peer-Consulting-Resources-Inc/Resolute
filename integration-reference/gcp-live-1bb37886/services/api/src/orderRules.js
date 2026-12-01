@@ -228,6 +228,21 @@ export function assertPaymentUnchanged(changes, current) {
   }
 }
 
+// Additional fees (workflow.pendingCharges) are raised through POST
+// /api/orders/:id/charges and decided by the owning client through
+// .../charges/:chargeId/resolve -- never by saving the order. An order save may
+// carry the stored fees unchanged, nothing else: not an added fee (pending or
+// already approved), an edited or removed one, or a decision. Leaving them out
+// counts as removing them, because a save replaces the whole workflow. Applies
+// to every caller of the save, Admin included; key order is not a change.
+const feesOf = (workflow) => (isObj(workflow) && Array.isArray(workflow.pendingCharges) ? workflow.pendingCharges : [])
+export function assertChargesUnchanged(changes, current) {
+  if (!own(changes, 'workflow')) return
+  if (!same(feesOf(changes.workflow), feesOf((current || {}).workflow))) {
+    throw denied('additional fees are raised and decided through the fee endpoints, not by editing the order')
+  }
+}
+
 // How a completed package may be delivered on this service. There is no email
 // provider, so an "emailed" delivery could only ever be a claim nobody sent:
 // a write that records any other method is refused (an older stored value is
