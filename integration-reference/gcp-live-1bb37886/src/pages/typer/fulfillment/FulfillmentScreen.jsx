@@ -15,6 +15,8 @@ import {
 import { T, Label, TextInput, TextArea, DateInput, RoundBtn, AccentButton, GhostButton } from './ui'
 import DeedTabs from './DeedTabs'
 import AttachedDocs from '../../../components/AttachedDocs'
+import OrderCharges from '../../../components/OrderCharges'
+import { nextRoleFor } from '@domain'
 import OrderMessages from '../../../components/OrderMessages'
 import { CommitmentDocumentModal } from '../../../components/CommitmentDocument'
 import { commitmentPdfBlob, commitmentFileName } from '../../../lib/commitmentPdf'
@@ -830,6 +832,12 @@ function OverviewTab({ order, f, user }) {
       )}
 
       <AttachedDocs workflow={order.workflow} />
+
+      {/* Additional fees — Admin always, or the production user working the
+          typer stage, can raise a fee the client must approve before it can
+          be billed. Renders nothing unless this build offers fees. */}
+      <OrderCharges order={order} mode="staff" style={{ marginTop: 16 }}
+        canRaise={user?.role === 'admin' || (user?.role === 'user' && nextRoleFor(order) === 'typer')} />
     </div>
   )
 }

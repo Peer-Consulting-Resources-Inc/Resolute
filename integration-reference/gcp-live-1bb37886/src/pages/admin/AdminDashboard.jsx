@@ -35,6 +35,7 @@ import { ORDER_TABS, tabOf, tabCounts, withinRange, propertyOf, DATE_RANGES } fr
 import { ROLE_COLOR, density } from '../../lib/ui'
 import FulfillmentScreen from '../typer/fulfillment/FulfillmentScreen'
 import AttachedDocs from '../../components/AttachedDocs'
+import OrderCharges from '../../components/OrderCharges'
 import { orderSubtitle } from '../../components/OrderDetailLayout'
 import OrderThread from '../../components/OrderThread'
 import SubOrders from '../../components/SubOrders'
@@ -833,6 +834,11 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
           {order.workflow && (order.workflow.screenerDoc || order.workflow.examinerDoc) && (
             <div style={{ padding:'0 22px 18px' }}><AttachedDocs workflow={order.workflow} /></div>
           )}
+
+          {/* Additional fees — Admin raises a fee the client must approve before it
+              can be billed, and sees the status of every fee. Renders nothing
+              unless this build offers fees. */}
+          <OrderCharges order={order} mode="staff" canRaise accent={ROLE_COLOR} style={{ margin:'0 22px 18px' }} />
 
           {/* Order actions — confirm + on-hold + clarification (live orders) */}
           {order.status !== 'delivered' && order.status !== 'cancelled' && (

@@ -8,7 +8,8 @@ import {
   applySingleSeatStep, applyReassign, applyPartialHandoff, applyStagePlan, applyRoutedStep, applyQcReject,
   STAGE_BY_ROLE, todayISO,
 } from '@domain'
-import { isSupabaseConfigured, backendName, serverActivity, fetchOrders, fetchOrderById, saveOrder, subscribeOrders, insertOrder, fetchActivity, fetchOrderActivity, logEvent, nextOrderId, markOrderPayment, cancelOrderRpc, respondClarificationRpc, reportPayment, verifyPayment } from '../lib/backend'
+import { isSupabaseConfigured, backendName, serverActivity, fetchOrders, fetchOrderById, saveOrder, subscribeOrders, insertOrder, fetchActivity, fetchOrderActivity, logEvent, nextOrderId, markOrderPayment, cancelOrderRpc, respondClarificationRpc, reportPayment, verifyPayment, feesAvailable, raiseOrderCharge, resolveOrderCharge } from '../lib/backend'
+import { makeFeeActions } from '../lib/feeActions'
 import { useAuth } from './AuthContext'
 import { invalidateProfiles } from '../lib/useProfiles'
 import { invalidateClients } from '../lib/useClients'
@@ -433,6 +434,13 @@ export function OrderProvider({ children }) {
       return r
     })
 
+  // Additional fees (GCP, when the build enables them): staff raise a fee, the
+  // owning client approves or declines it -- through the fee endpoints, shown
+  // only once stored (src/lib/feeActions.js). Each resolves { ok, error }.
+  const { raiseCharge, resolveCharge } = makeFeeActions({
+    available: API && feesAvailable, raise: raiseOrderCharge, resolve: resolveOrderCharge, setOrders, reloadActivity, reloadOne,
+  })
+
   // BUG_003: client-initiated cancellation. Policy = free until screening starts.
   // While the order is still 'received' (nothing worked yet) the client cancels
   // outright; once any stage is underway it becomes a request parked for Admin.
@@ -555,7 +563,7 @@ export function OrderProvider({ children }) {
   const getOrdersForRole = (role) => orders.filter(o => o.assignedTo === role)
 
   return (
-    <OrderContext.Provider value={{ orders, activityLog, writeError, clearWriteError, notice, clearNotice, reportUnavailable, refreshOrders, assignOrder, reassign, setStagePlan, routeStep, rejectQc, advanceInSeat, partialHandoff, completeStep, returnToAdmin, updateOrder, logAction, markPayment, reportOrderPayment, verifyOrderPayment, respondClarification, createOrder, cancelOrder, resolveCancel, getOrdersForRole }}>
+    <OrderContext.Provider value={{ orders, activityLog, writeError, clearWriteError, notice, clearNotice, reportUnavailable, refreshOrders, assignOrder, reassign, setStagePlan, routeStep, rejectQc, advanceInSeat, partialHandoff, completeStep, returnToAdmin, updateOrder, logAction, markPayment, reportOrderPayment, verifyOrderPayment, raiseCharge, resolveCharge, respondClarification, createOrder, cancelOrder, resolveCancel, getOrdersForRole }}>
       {children}
     </OrderContext.Provider>
   )

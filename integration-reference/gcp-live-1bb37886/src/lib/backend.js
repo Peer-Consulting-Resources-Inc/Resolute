@@ -58,6 +58,10 @@ export const {
   fetchSupportMessages, insertSupportMessage, markOrderPayment, cancelOrderRpc, respondClarificationRpc, subscribeSupport,
   // client payments (server-decided report / verification), and statements
   reportPayment, verifyPayment, reportStatementPayment, verifyStatementPayment,
+  // additional fees (staff raise, the owning client decides) and Admin client
+  // creation: GCP only, and only when the build enables them (else false, and
+  // the functions refuse without sending anything)
+  feesAvailable, raiseOrderCharge, resolveOrderCharge, clientCreationAvailable, createAdminClient,
   // fulfillment
   fetchFulfillment, saveFulfillment,
   // notification preferences

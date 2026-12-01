@@ -968,3 +968,53 @@ export async function openDocument(ref) {
     return null
   }
 }
+
+// ── Additional fees (B1) and client creation (B2) ────────────────────────────
+// POST /api/orders/:id/charges (staff raise a fee) · /api/orders/:id/charges/
+// :chargeId/resolve (the owning client approves or declines) · POST /api/clients
+// (Admin match-or-create a client by company name). The server builds, stores
+// and audits each change and tells the people concerned; each call answers with
+// what the server stored, or throws its reason -- never a local stand-in.
+//
+// OFF unless the build turns them on (VITE_GCP_FEES_ENABLED /
+// VITE_GCP_CLIENT_CREATION_ENABLED = 'true'), so this frontend can be deployed
+// before the database migrations behind these endpoints are applied without
+// offering actions that would fail. Off, the screens hide the actions and a
+// call sends nothing. Pure, so it unit-tests without a build; `env` may be
+// undefined (Node, e.g. scripts/check-gcp-build-env.mjs).
+export function resolveFeatureFlags(env = {}) {
+  const on = (name) => String((env || {})[name] ?? '').trim() === 'true'
+  return { fees: on('VITE_GCP_FEES_ENABLED'), clientCreation: on('VITE_GCP_CLIENT_CREATION_ENABLED') }
+}
+const FLAGS = resolveFeatureFlags(import.meta.env)
+export const feesAvailable = CONFIG.ok && FLAGS.fees
+export const clientCreationAvailable = CONFIG.ok && FLAGS.clientCreation
+
+const refusedAs = (r, verb) => (r.status === 422 ? `${verb}: ${reasonOf(r) || 'invalid request'}.` : orderError(r, verb))
+const notEnabled = (what) => new Error(`${what} is not enabled in this build — nothing was sent.`)
+
+// -> the order as stored, with the new pending fee (201).
+export async function raiseOrderCharge(orderId, { label, amount }) {
+  if (!feesAvailable) throw notEnabled('Raising an additional fee')
+  const r = await dataApi(`/api/orders/${encodeURIComponent(orderId)}/charges`, { method: 'POST', body: { label, amount } })
+  if (r.status === 201 && r.json && r.json.id) return r.json
+  throw new Error(refusedAs(r, 'Fee not added'))
+}
+
+// decision: 'approved' | 'declined' -> the order as stored (200).
+export async function resolveOrderCharge(orderId, chargeId, decision) {
+  if (!feesAvailable) throw notEnabled('Deciding an additional fee')
+  const r = await dataApi(`/api/orders/${encodeURIComponent(orderId)}/charges/${encodeURIComponent(chargeId)}/resolve`,
+    { method: 'POST', body: { decision } })
+  if (r.ok && r.json && r.json.id) return r.json
+  throw new Error(refusedAs(r, 'Not recorded'))
+}
+
+// -> the resolver's answer: { status: 'created' | 'matched', code, name } or
+// { status: 'ambiguous', codes } (a result for the caller to act on, not an error).
+export async function createAdminClient(company, contact = null, email = null) {
+  if (!clientCreationAvailable) throw notEnabled('Creating a client')
+  const r = await dataApi('/api/clients', { method: 'POST', body: { company, contact: contact || null, email: email || null } })
+  if (r.ok && r.json && typeof r.json.status === 'string') return r.json
+  throw new Error(refusedAs(r, 'Company not created'))
+}
