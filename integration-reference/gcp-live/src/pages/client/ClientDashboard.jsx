@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { clientCode as codeByName, clientName, orderProgress, isOrderComplete, US_STATES, stateName, lineItemsOf } from '../../data/mockData'
 import SubOrders from '../../components/SubOrders'
+import OrderCharges from '../../components/OrderCharges'
 import { PRODUCTS } from '../../data/products'
 import { documentsAvailable, documentsStored, serverDocumentRefs, maxDocumentBytes, openDocument, uploadDocument, discardDocument, emailDeliveryOffered, orderMessagesAtomic, backendName } from '../../lib/backend'
 import { useClients, clientNameOf } from '../../lib/useClients'
@@ -459,6 +460,10 @@ function OrderDetailPage() {
               ))}
             </div>
           )}
+          {/* Additional fees raised by Resolute — the client approves or declines
+              each; an approval is consent to bill, not a payment. Renders
+              nothing until a fee exists (or unless this build offers fees). */}
+          <OrderCharges order={order} mode="client" />
           {/* Billing summary — the invoice card the client already knows. */}
           {order.workflow?.invoiceVisibleToClient ? (
             <InvoiceCard order={order} />
