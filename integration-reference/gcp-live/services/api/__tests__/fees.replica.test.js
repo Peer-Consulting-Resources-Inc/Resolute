@@ -1,7 +1,9 @@
 // Additional fees with every production trigger in place, end to end against a
-// DISPOSABLE PostgreSQL built like resolute_live (gcp/01_bootstrap.sql +
-// supabase/migrations + gcp/02_post_migrate.sql + gcp/migrations/20261124000000
-// + 20261201000000). Production's own order routes and the fee routes, through
+// DISPOSABLE PostgreSQL built like resolute_live: gcp/01_bootstrap.sql +
+// supabase/migrations + gcp/02_post_migrate.sql, then resolute_live's own
+// trigger / function / policy definitions (a read-only export: it adds
+// order_events_email and orders_guard_payout_writes, which no SQL in the repo
+// creates), then gcp/migrations/20261124000000 + 20261201000000. Production's own order routes and the fee routes, through
 // withUserClaims as the API's restricted login (SET LOCAL ROLE authenticated,
 // RLS, guard_order_handoff, guard_order_amounts, guard_payment_*, the stage-
 // document guard, the activity triggers, guard_charge_resolution).
@@ -107,14 +109,16 @@ describe.skipIf(!ON)('fees on the production trigger set (disposable replica)', 
   })
   const U = (p) => ({ id: p.id, role: p.role, email: p.email })
 
-  it('the order triggers are production\'s, plus the two the fee migration adds', async () => {
+  it('the order triggers are resolute_live\'s twelve, plus the two the fee migration adds', async () => {
     const rows = await own(`select tgrelid::regclass::text || ' ' || tgname as t from pg_trigger
       where not tgisinternal and tgrelid in ('public.orders'::regclass, 'public.order_events'::regclass) order by 1`)
     const names = rows.map((r) => r.t)
     for (const t of ['orders orders_activity_insert', 'orders orders_activity_update', 'orders orders_guard_amounts', 'orders orders_guard_handoff',
       'orders orders_guard_payment_confirmation', 'orders orders_guard_payment_writes', 'orders orders_guard_stage_documents',
       'orders orders_payment_activity', 'orders orders_touch', 'order_events order_events_structured',
+      'orders orders_guard_payout_writes', 'order_events order_events_email',
       'orders orders_charge_activity', 'orders guard_charge_resolution']) expect(names, t).toContain(t)
+    expect(names).toHaveLength(14)
     console.log(`[replica] triggers on orders/order_events: ${names.join(', ')}`)
   })
 
