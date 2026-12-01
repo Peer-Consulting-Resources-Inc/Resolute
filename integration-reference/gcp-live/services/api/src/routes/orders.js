@@ -22,7 +22,7 @@ import {
 import { callerAuthority } from '../repositories/profiles.js'
 import {
   OrderInputError, validateCreate, validatePatch, assertProductionChanges, assertDeliveryMethod, assertPaymentUnchanged,
-  assignedIds, UPDATE_COLUMNS,
+  assertChargesUnchanged, assignedIds, UPDATE_COLUMNS,
 } from '../orderRules.js'
 import { insertMessage } from '../repositories/messages.js'
 import { placerFor } from '../repositories/companies.js'
@@ -129,6 +129,9 @@ ordersRouter.patch('/:id', handle(async (req) => {
     }
     assertDeliveryMethod(changes, current)
     assertPaymentUnchanged(changes, current)
+    // Fees change only through the fee endpoints, whoever saves (clients never
+    // reach this point: they are refused above).
+    assertChargesUnchanged(changes, current)
     const set = Object.fromEntries(Object.entries(changes).map(([k, v]) => [UPDATE_COLUMNS[k], v]))
     if (!Object.keys(set).length) { await tell(); return [200, current] }
     const updated = await updateOrder(c, id, baseline, set)
