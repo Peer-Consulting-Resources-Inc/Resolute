@@ -4,7 +4,7 @@
 // document records the amount, dates, payment status and where to remit; it does
 // not take payment.
 import {
-  invoiceNumber, invoiceAmount, money, payStatusOf, PAY_STATUS,
+  invoiceNumber, invoiceAmount, invoiceBaseAmount, approvedChargesOf, money, payStatusOf, PAY_STATUS,
   dueDate, paymentOf, REMITTANCE, termByKey,
 } from './billing'
 
@@ -106,7 +106,10 @@ export function invoiceDocDefinition(order, { company, termKey, logo }) {
           headerRows: 1, widths: ['*', 90],
           body: [
             [{ text: 'DESCRIPTION', style: 'th' }, { text: 'AMOUNT', style: 'th', alignment: 'right' }],
-            [{ text: `${order.type || 'Title search'} — order ${order.id}`, style: 'cell' }, { text: money(amount), style: 'cell', alignment: 'right' }],
+            [{ text: `${order.type || 'Title search'} — order ${order.id}`, style: 'cell' }, { text: money(invoiceBaseAmount(order)), style: 'cell', alignment: 'right' }],
+            // Client-approved additional fees, each on its own line (pending or
+            // declined fees are never billed).
+            ...approvedChargesOf(order).map(c => [{ text: `Additional fee — ${c.label}`, style: 'cell' }, { text: money(c.amount), style: 'cell', alignment: 'right' }]),
             [{ text: 'Total', style: 'totalLabel', alignment: 'right' }, { text: money(amount), style: 'total', alignment: 'right' }],
           ],
         },

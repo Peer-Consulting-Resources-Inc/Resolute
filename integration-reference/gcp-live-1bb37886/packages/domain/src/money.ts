@@ -72,17 +72,22 @@ export const approvedChargesTotal = (order?: Order | null): number =>
 
 // ── Invoice amount ────────────────────────────────────────────────────────────
 // The authoritative invoice computation shared by the UI and (soon) the server.
-// Precedence: an admin/typer-set invoiceAmount, else the catalogue price for the
-// order type, else a flat fallback; a rush order adds a surcharge. Coerced with
+// Base precedence: an admin/typer-set invoiceAmount, else the catalogue price
+// for the order type, else a flat fallback; a rush order adds a surcharge.
+// Client-APPROVED additional fees are added ON TOP of that base: the typer's
+// stamped invoiceAmount is computed from the typer's own invoice lines and never
+// reads pendingCharges, so an approved fee is counted exactly once. Coerced with
 // Number() so a stored string can never concatenate.
 export interface InvoiceOpts { catalogue?: Record<string, number>; fallback?: number; rushSurcharge?: number }
-export const invoiceTotal = (
+export const invoiceBaseTotal = (
   order: Order,
   { catalogue = {}, fallback = 125, rushSurcharge = 50 }: InvoiceOpts = {},
 ): number => {
   const base = order.workflow?.invoiceAmount ?? catalogue[order.type as string] ?? fallback
   return (Number(base) || 0) + (order.priority === 'rush' ? rushSurcharge : 0)
 }
+export const invoiceTotal = (order: Order, opts: InvoiceOpts = {}): number =>
+  invoiceBaseTotal(order, opts) + approvedChargesTotal(order)
 export const invoiceNumber = (order: Pick<Order, 'id'>): string => `INV-${order.id}`
 
 // ── Payment state ─────────────────────────────────────────────────────────────

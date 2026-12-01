@@ -6,6 +6,7 @@ import {
   isAbsAssigned, payoutOf, needsFee, buildPayout, payPayout,
   subscriptionNextDue, isSubscriptionDue,
   AMOUNT_LIMIT, isAmountInRange,
+  invoiceBaseTotal, chargesOf, pendingChargesOf, hasPendingCharges, approvedChargesOf, approvedChargesTotal,
 } from './money'
 
 const CATALOGUE = { 'Full Search': 150, 'Two Owner Search': 100 }
@@ -118,5 +119,38 @@ describe('subscriptions', () => {
     const s = { id: 's1', name: 'x', amount: 10, cycle: 'days30' as const, lastPaidAt: null }
     expect(isSubscriptionDue(s)).toBe(true)
     expect(subscriptionNextDue({ ...s, lastPaidAt: '2026-01-01' })).toBe('2026-01-31')
+  })
+})
+
+describe('additional fees in the invoice total', () => {
+  const fee = (id: string, status: string, amount: unknown) => ({ id, label: `Fee ${id}`, amount, status })
+  const withFees = (o: Record<string, any>, fees: any) => order({ ...o, workflow: { ...(o.workflow || {}), pendingCharges: fees } })
+
+  it('only approved fees count; pending and declined never bill', () => {
+    const o = withFees({ type: 'Full Search', workflow: { invoiceAmount: 175 } }, [fee('a', 'approved', 40), fee('p', 'pending', 500), fee('d', 'declined', 900)])
+    expect(approvedChargesTotal(o)).toBe(40)
+    expect(invoiceBaseTotal(o, { catalogue: CATALOGUE })).toBe(175)
+    expect(invoiceTotal(o, { catalogue: CATALOGUE })).toBe(215)
+    expect(chargesOf(o).map(c => c.id)).toEqual(['a', 'p', 'd'])
+    expect(pendingChargesOf(o).map(c => c.id)).toEqual(['p'])
+    expect(approvedChargesOf(o).map(c => c.id)).toEqual(['a'])
+    expect(hasPendingCharges(o)).toBe(true)
+  })
+
+  it('approved fees are added on top of the stamped total, the catalogue price, the fallback and the rush surcharge', () => {
+    const fees = [fee('a', 'approved', 40), fee('b', 'approved', '10.5')]
+    expect(invoiceTotal(withFees({ type: 'Full Search', workflow: { invoiceAmount: 175 } }, fees), { catalogue: CATALOGUE })).toBe(225.5)
+    expect(invoiceTotal(withFees({ type: 'Full Search' }, fees), { catalogue: CATALOGUE })).toBe(200.5)
+    expect(invoiceTotal(withFees({ type: 'Unknown' }, fees), { catalogue: CATALOGUE })).toBe(175.5)
+    expect(invoiceTotal(withFees({ type: 'Full Search', priority: 'rush' }, fees), { catalogue: CATALOGUE })).toBe(250.5)
+  })
+
+  it('no fees, a non-list or junk amounts leave the total as it was', () => {
+    for (const fees of [undefined, null, {}, [], [null], [fee('x', 'approved', 'abc')]]) {
+      const o = withFees({ type: 'Full Search', workflow: { invoiceAmount: 175 } }, fees)
+      expect(invoiceTotal(o, { catalogue: CATALOGUE })).toBe(175)
+      expect(hasPendingCharges(o)).toBe(false)
+    }
+    expect(invoiceTotal(order({ type: 'Full Search', workflow: { invoiceAmount: 175 } }), { catalogue: CATALOGUE })).toBe(175)
   })
 })
