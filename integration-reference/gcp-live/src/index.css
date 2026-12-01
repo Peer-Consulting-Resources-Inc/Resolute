@@ -1,0 +1,185 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─────────────────────────────────────────────────────────────
+   Design tokens — semantic color system (WCAG 2.2 AA on #ffffff).
+   Contrast ratios noted against white unless stated.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  /* Brand — finalised palette. Contrast ratios are against white. */
+  --navy:           #12284C;  /* 14.6:1 — headers, sidebars, primary text  */
+  --indigo:         #2441E5;  /*  7.6:1 — the single accent                */
+  --cyan:           #00B8D9;  /*  2.3:1 — DECORATIVE ONLY, never text      */
+  --grey:           #F3F5F8;  /*          page background                  */
+
+  --primary:        #2441E5;  /* 7.6:1, and 7.1:1 for white text on it */
+  --primary-hover:  #1B34C4;
+  --primary-active: #152AA3;
+  --accent:         #00B8D9;  /* highlights/fills only — pair with navy text */
+
+  /* Surfaces */
+  --bg:             #F3F5F8;
+  --surface:        #ffffff;
+  --surface-2:      #F9FBFD;  /* elevated / zebra */
+  --border:         #DDE3EC;
+  --border-strong:  #C3CCDA;
+  --divider:        #DDE3EC;
+
+  /* Interactive */
+  --hover:          #EDF0F5;
+  --active:         #DDE3EC;
+  --disabled-bg:    #EDF0F5;
+  --disabled-fg:    #9AA8BF;
+  --focus-ring:     #2441E5;
+
+  /* Text */
+  --text-primary:   #12284C;  /* 14.6:1 */
+  --text-secondary: #3D5171;  /*  8.0:1 */
+  --text-muted:     #5C6E8C;  /*  5.2:1 */
+  --text-placeholder:#9AA8BF; /* 2.9:1 (placeholder only) */
+  --text-inverse:   #FFFFFF;
+
+  /* Status — deliberately outside the brand palette: red must read as danger
+     and green as done. Only these five carry meaning. */
+  --success:        #15803d;
+  --success-bg:     #f0fdf4;
+  --warning:        #b45309;
+  --warning-bg:     #fffbeb;
+  --error:          #dc2626;
+  --error-bg:       #fef2f2;
+  --info:           #2441E5;
+  --info-bg:        #EEF1FE;
+
+  /* Radii / shadow */
+  --radius:         12px;
+  --shadow-sm:      0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06);
+  --shadow-md:      0 2px 8px rgba(16,24,40,0.08);
+}
+
+/* Visible keyboard focus for every interactive element */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Inter', 'DM Sans', sans-serif;
+    background: #F3F5F8;
+    color: #12284C;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+  }
+}
+
+@layer utilities {
+  /* Light surfaces */
+  .glass {
+    background: #ffffff;
+    border: 1px solid #DDE3EC;
+  }
+  .glass-dark {
+    background: #ffffff;
+    border: 1px solid #DDE3EC;
+  }
+  .glass-card {
+    background: #ffffff;
+    border: 1px solid #DDE3EC;
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  }
+
+  /* Olive green → deep gold gradient text (reads on light) */
+  .gradient-text {
+    /* Brand indigo → deep cyan. Both ends clear 4.5:1 on the page ground, so the
+       whole run stays legible — the finalised cyan (#00B8D9) is 2.2:1 and is
+       reserved for fills, never text. */
+    background: linear-gradient(135deg, #2441E5 0%, #0E7490 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .shimmer-bg {
+    background: linear-gradient(90deg, transparent 0%, rgba(18,40,76,0.05) 50%, transparent 100%);
+    background-size: 200% 100%;
+    animation: shimmer 2s linear infinite;
+  }
+
+  /* Buttons */
+  .btn-primary {
+    @apply font-semibold px-6 py-3 rounded-xl transition-all duration-200 shadow-sm;
+    background: #2441E5;
+    color: #FFFFFF;
+  }
+  .btn-primary:hover {
+    background: #1B34C4;
+    transform: translateY(-1px);
+  }
+  .btn-secondary {
+    @apply font-semibold px-6 py-3 rounded-xl transition-all duration-200;
+    background: #ffffff;
+    border: 1px solid #DDE3EC;
+    color: #33465F;
+  }
+  .btn-secondary:hover {
+    background: #F9FBFD;
+  }
+
+  /* Input */
+  .input-field {
+    @apply w-full rounded-xl px-4 py-3 focus:outline-none transition-all duration-200;
+    background: #ffffff;
+    border: 1px solid #C3CCDA;
+    color: #12284C;
+  }
+  .input-field::placeholder {
+    color: #9AA8BF;
+  }
+  .input-field:focus {
+    background: #ffffff;
+    border-color: rgba(36, 65, 229, 0.55);
+    box-shadow: 0 0 0 3px rgba(36, 65, 229, 0.12);
+  }
+  .input-field option {
+    background: #ffffff;
+    color: #12284C;
+  }
+
+  /* Sidebar nav */
+  .sidebar-item {
+    @apply flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 cursor-pointer font-medium text-sm;
+    color: #5C6E8C;
+  }
+  .sidebar-item:hover { color: #12284C; background: #EDF0F5; }
+  .sidebar-item-active {
+    @apply flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-sm;
+    color: #12284C;
+  }
+
+  /* Stat card */
+  .stat-card {
+    @apply glass-card p-5 transition-all duration-300;
+  }
+  .stat-card:hover {
+    border-color: #C3CCDA;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
+  }
+
+  /* Text shorthands */
+  .text-cream  { color: #12284C; }
+  .text-muted  { color: #5C6E8C; }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar       { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #C3CCDA; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #9AA8BF; }
+
+/* Native controls use the light scheme */
+select, input[type="date"], input[type="datetime-local"] { color-scheme: light; }

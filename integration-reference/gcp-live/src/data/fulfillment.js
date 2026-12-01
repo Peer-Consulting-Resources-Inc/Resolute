@@ -1,0 +1,360 @@
+// ─────────────────────────────────────────────────────────────────────────
+// Typer fulfillment — data model, default seeds, and clause generators.
+// Mock persistence only (no backend). Shapes follow the build spec §2.7.
+// ─────────────────────────────────────────────────────────────────────────
+
+export const uid = () => Math.random().toString(36).slice(2, 9)
+
+// ── Date helpers ───────────────────────────────────────────────────────────
+// Inputs store ISO (yyyy-mm-dd); generated clauses render MM/DD/YYYY.
+export const fmtDate = (iso) => {
+  if (!iso) return ''
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  if (!y || !m || !d) return iso
+  return `${m}/${d}/${y}`
+}
+export const fmtDateTime = (iso) => {
+  if (!iso) return ''
+  const dt = new Date(iso)
+  if (isNaN(dt)) return iso
+  return dt.toLocaleString('en-US', {
+    month: '2-digit', day: '2-digit', year: 'numeric',
+    hour: 'numeric', minute: '2-digit',
+  })
+}
+export const fmtMoney = (n) => {
+  const num = Number(n)
+  if (isNaN(num)) return '$0.00'
+  return num.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+}
+
+// Placeholder token used inside generated clauses for empty values.
+const tok = (label) => `‹${label}›`               // ‹label›
+const v   = (val, label) => (val != null && String(val).trim() !== '' ? String(val) : tok(label))
+const vd  = (iso, label) => (iso ? fmtDate(iso) : tok(label))
+const va  = (amt, label) => (amt != null && String(amt).trim() !== '' ? fmtMoney(amt) : tok(label))
+
+// ── Record factories ─────────────────────────────────────────────────────
+export const makeDeed = () => ({
+  id: uid(),
+  deedType: '', consideration: '',
+  grantor: '', grantee: '',
+  dateOfDeed: '', recordedDate: '',
+  book: '', page: '', instrument: '',
+  certOfTitle: '', documentNo: '',
+  comments: '',
+})
+
+export const makeAssignment = () => ({ id: uid(), assignor: '', assignee: '', datedDate: '', recDate: '', book: '', page: '' })
+
+export const emptyLien = (county = '') => ({
+  borrower: '', trustee: '', lender: '', mortgagor: '',
+  instrumentName: '',
+  dateOfMortgage: '', dateRecorded: '',
+  amount: '', instrument: '',
+  book: '', page: '',
+  certOfTitle: '', docNo: '',
+  maturityDate: '', pudCondo: '',
+  hyperlink: '',
+  county,
+  assignments: [],     // makeAssignment()
+  subordinations: [],  // { id, text }
+})
+
+export const makeJudgment = () => ({
+  id: uid(), instrumentName: '', caseNo: '', filedOn: '', recDate: '', book: '', page: '', amount: '', comments: '',
+})
+
+export const makeTax = () => ({
+  assessedLand: '', assessedBuilding: '', totalAssessed: '',
+  parcelNo: '', taxYear: '', status: '',
+  firstHalfAmount: '', firstHalfPaidDate: '',
+  secondHalfAmount: '', secondHalfPaidDate: '',
+  comments: '',
+})
+
+// Compose a single "REC INFO" string from the structured Book/Page/Instrument.
+export const recInfo = ({ book, page, instrument, documentNo, certOfTitle } = {}) => {
+  const parts = []
+  if (book || page) parts.push(`Book ${book || '—'}, Page ${page || '—'}`)
+  if (instrument) parts.push(`Instr. ${instrument}`)
+  if (documentNo) parts.push(`Doc ${documentNo}`)
+  if (certOfTitle) parts.push(`Cert. ${certOfTitle}`)
+  return parts.join(' · ')
+}
+
+// Label for a deed tab by its index — first is always "Vesting".
+export const deedLabel = (i) => (i === 0 ? 'Vesting' : `#${i + 1}`)
+
+// ── Clause generators ──────────────────────────────────────────────────────
+// Mortgage clause — fixed language (§2.9), only bracketed values vary.
+export function mortgageClause(lien = {}) {
+  let s =
+    `A mortgage by ${v(lien.mortgagor, 'mortgagor')} to ${v(lien.lender, 'lender')} ` +
+    `dated ${vd(lien.dateOfMortgage, 'date of mortgage')} in the original principal amount of ` +
+    `${va(lien.amount, 'amount')} and recorded on ${vd(lien.dateRecorded, 'date recorded')} ` +
+    `in Book ${v(lien.book, 'book')}, Page ${v(lien.page, 'page')} in the official records of ` +
+    `${v(lien.county, 'county')} County Register of Deeds, to be paid with proceeds of loan and released.`
+  const asg = (lien.assignments || []).filter(a => a.assignor || a.assignee)
+  const sub = (lien.subordinations || []).filter(a => a.text && a.text.trim())
+  asg.forEach(a => { s += ` ${assignmentSentence(a)}` })
+  sub.forEach(a => { s += ` ${a.text.trim().replace(/\.?$/, '.')}` })
+  return s
+}
+
+export function assignmentSentence(a = {}) {
+  let s = `Assigned by ${v(a.assignor, 'assignor')} to ${v(a.assignee, 'assignee')}`
+  if (a.datedDate) s += ` dated ${fmtDate(a.datedDate)}`
+  if (a.recDate) s += ` and recorded on ${fmtDate(a.recDate)}`
+  if (a.book || a.page) s += ` in Book ${a.book || '—'}, Page ${a.page || '—'}`
+  return s + '.'
+}
+
+// Fixed disclaimer boilerplate that closes the Title Search Report.
+export const DISCLAIMER = `The search was not conducted in the General District court unless they are transferred to circuit court.
+This Title Search Report ("Report") is issued for the sole and exclusive use of the agent or company to whom it is addressed. This Report is to be used only by the agent or company for informational purposes only. If this Report is used for title insurance purposes, the agent or company reviewing this Report must follow all underwriting guidelines set forth in the underwriting Manual and Bulletins issued by the applicable insurance company. Matters affecting the above real estate, which do not appear among the land records, are not covered in this report. This report is not intended to be a commitment to insure nor is it intended to be a policy of title insurance. The tax information contained herein is for informational purposes only and is not to be relied upon as proof of payment and or status. Taxes are provided as a courtesy only.`
+
+export function platmapsClause(maps = []) {
+  const head = 'Any rights, easements, interests, or claims that may exist by reason of or be ' +
+    'reflected by the facts shown on the following Plat Maps:'
+  if (!maps.length) return `${head}\n  • ${tok('no plat maps added')}`
+  const lines = maps.map(m =>
+    `  • Plat Map recorded on ${vd(m.date, 'date')} in Book ${v(m.book, 'book')}, Page ${v(m.page, 'page')}.`
+  )
+  return `${head}\n${lines.join('\n')}`
+}
+
+export const easementClause = (e = {}) =>
+  `Subject to the Easement recorded on ${vd(e.recordedDate, 'date')} in Book ${v(e.book, 'book')}, Page ${v(e.page, 'page')}.`
+
+export const surveyClause = (s = {}) => {
+  const by = s.surveyor ? ` made by ${s.surveyor}` : ''
+  const on = s.surveyDate ? ` dated ${vd(s.surveyDate)}` : ''
+  return `Facts disclosed by survey${by}${on}: ${s.encroachmentDescription || tok('encroachment description')}`
+}
+
+// Title Vesting auto-text from the Vesting deed (§2.4 item 4).
+export function titleVestingAuto(deed = {}, county = '') {
+  if (!deed.grantee && !deed.book && !deed.dateOfDeed) return ''
+  return `${v(deed.grantee, 'owner')}, heirs and assigns forever by deed dated ` +
+    `${vd(deed.dateOfDeed, 'date')} and recorded with ${county || tok('county')} County Register of Deeds on ` +
+    `${vd(deed.recordedDate, 'recorded date')} in Book ${v(deed.book, 'book')}, Page ${v(deed.page, 'page')}.`
+}
+
+// Resolve the display/stored text for a requirement or exception row.
+export function requirementText(req) {
+  if (req.overridden) return req.overrideText
+  if (req.kind === 'mortgage') return mortgageClause(req.lien)
+  return req.text || ''
+}
+export function exceptionText(ex) {
+  if (ex.overridden) return ex.overrideText
+  switch (ex.kind) {
+    case 'survey':   return surveyClause(ex)
+    case 'platmaps': return platmapsClause(ex.maps)
+    case 'easement': return easementClause(ex)
+    default:         return ex.text || ''
+  }
+}
+
+// ── What the document may print ─────────────────────────────────────────────
+// The ‹label› tokens above exist so the typer can see, in the form, what a
+// clause is still missing. They must never reach the client. An untouched
+// fulfillment printed this into the commitment PDF:
+//
+//   5. A mortgage by ‹mortgagor› to ‹lender› dated ‹date of mortgage› in the
+//      original principal amount of ‹amount› …
+//   2. Any rights, easements, interests, or claims … the following Plat Maps:
+//        • ‹no plat maps added›
+//
+// Two situations, two answers:
+//  - A conditional clause carrying no data at all does not apply to this order,
+//    so the document leaves it out. Schedule B-I and B-II already print "None."
+//    when nothing is left, and the same goes for the deeds table, which used to
+//    print six column headers over one row of em-dashes because the default
+//    fulfillment seeds a single blank deed.
+//  - A clause the typer part-filled stays in, with its gaps drawn the way a
+//    title document draws a gap — a ruled blank — not as a software token.
+const TOKEN_RE = () => /‹[^›]*›/g
+const BLANK = '__________'
+export const stripTokens = (s) => String(s ?? '').replace(TOKEN_RE(), BLANK)
+export const hasToken = (s) => /‹[^›]*›/.test(String(s ?? ''))
+
+const any = (...vals) => vals.some(x => x != null && String(x).trim() !== '')
+
+// Does this requirement/exception carry anything the client needs to read?
+export function clauseHasContent(it = {}) {
+  if (it.overridden) return any(it.overrideText)
+  switch (it.kind) {
+    case 'mortgage': {
+      const l = it.lien || {}
+      return any(l.mortgagor, l.lender, l.borrower, l.trustee, l.instrumentName, l.amount,
+                 l.book, l.page, l.instrument, l.docNo, l.certOfTitle,
+                 l.dateOfMortgage, l.dateRecorded, l.maturityDate)
+        || (l.assignments || []).some(a => any(a.assignor, a.assignee, a.book, a.page))
+        || (l.subordinations || []).some(x => any(x.text))
+    }
+    case 'platmaps': return (it.maps || []).some(m => any(m.date, m.book, m.page))
+    case 'easement': return any(it.recordedDate, it.book, it.page)
+    case 'survey':   return any(it.surveyor, it.surveyDate, it.encroachmentDescription)
+    default:         return any(it.text)
+  }
+}
+
+// The clause list as the document should print it: nothing empty, no tokens.
+export const documentClauses = (items, resolve) =>
+  (items || []).filter(clauseHasContent).map(it => stripTokens(resolve(it)).trim()).filter(Boolean)
+
+export const deedHasContent = (d = {}) =>
+  any(d.deedType, d.grantor, d.grantee, d.dateOfDeed, d.recordedDate,
+      d.book, d.page, d.instrument, d.documentNo, d.certOfTitle, d.consideration, d.comments)
+
+export const judgmentHasContent = (j = {}) =>
+  any(j.instrumentName, j.caseNo, j.filedOn, j.recDate, j.book, j.page, j.amount, j.comments)
+
+// Clauses the document will print with a ruled blank in them, so the typer can
+// be told before the client is.
+export const unfilledClauses = (f) => [
+  ...(f?.requirements || []).map(it => ({ it, resolve: requirementText, part: 'Requirement' })),
+  ...(f?.exceptions   || []).map(it => ({ it, resolve: exceptionText,   part: 'Exception' })),
+].filter(({ it, resolve }) => clauseHasContent(it) && hasToken(resolve(it)))
+
+// ── Default seeds (Schedule B-I / B-II, paraphrased per spec) ────────────────
+function defaultRequirements({ buyer, seller, county }) {
+  return [
+    { id: uid(), kind: 'text', text:
+      'The Proposed Insured must notify the Company in writing of any party not referred to in this ' +
+      'Commitment who will obtain an interest in the Land or make a loan on it; the Company may then ' +
+      'make additional Requirements or Exceptions.' },
+    { id: uid(), kind: 'text', text: 'Pay the agreed amount for the estate or interest to be insured.' },
+    { id: uid(), kind: 'text', text: 'Pay the premiums, fees, and charges for the Policy to the Company.' },
+    { id: uid(), kind: 'text', text:
+      'Documents satisfactory to the Company that convey the Title or create the Mortgage to be insured ' +
+      'must be properly authorized, executed, delivered, and recorded in the Public Records.\n' +
+      `    Duly authorized and executed Deed from ${seller} to ${buyer} to be executed and recorded at closing.` },
+    { id: uid(), kind: 'mortgage', lien: emptyLien(county), overridden: false, overrideText: '' },
+    { id: uid(), kind: 'text', text:
+      `Release of the Lis Pendens filed on ${tok('date')} as in No. ${tok('number')} at or before closing.` },
+  ]
+}
+
+function defaultExceptions() {
+  return [
+    { id: uid(), kind: 'text', text:
+      'Any defect, lien, encumbrance, adverse claim, or other matter that first appears in the Public ' +
+      'Records or is created, attaches, or is disclosed between the Commitment Date and the date on which ' +
+      'all of the Schedule B, Part I-Requirements are met.' },
+    { id: uid(), kind: 'platmaps', maps: [], overridden: false, overrideText: '' },
+    { id: uid(), kind: 'easement', recordedDate: '', book: '', page: '', overridden: false, overrideText: '' },
+  ]
+}
+
+// ── Top-level fulfillment factory ────────────────────────────────────────────
+export function makeDefaultFulfillment(order = {}) {
+  const county = order.county || 'Greenville'
+  const buyer  = 'the Proposed Insured'
+  const seller = 'the Seller of record'
+  return {
+    meta: {
+      address:       order.address || `Parcel in ${county} County, ${order.state || 'SC'}`,
+      purpose:       'Purchase / New Loan',
+      buyer, seller,
+      parcelId:      '',
+      underwriter:   'Old Republic National Title',
+      county,
+      state:         order.state || 'SC',
+      clientOrderNo: order.id || '',
+      productType:   order.type || '',
+      recordOwner:   '',
+      searchDate:    '',
+    },
+    tax: makeTax(),
+    judgments: [],
+    namesSearched: [{ id: uid(), value: '' }],
+    additionalInfo: [{ id: uid(), value: '' }],
+    disclaimer: DISCLAIMER,
+    parcels: [{ id: uid(), value: '' }],
+    searchEffectiveAt: '',
+    deeds: [makeDeed()],
+    titleVesting: { text: '', isAuto: true, autoText: '' },
+    legalDescription: '',
+    estateType: 'Fee Simple',
+    titleSearchDoc: null,
+    supplementaryDocs: [],
+    requirements: defaultRequirements({ buyer, seller, county }),
+    requirementsNone: false,
+    exceptions: defaultExceptions(),
+    exceptionsNone: false,
+    invoice: {
+      services: [{
+        id: uid(),
+        type: order.type ? `${order.type} Plus Update` : 'Title Search Plus Update',
+        // The price Admin agreed with the client at confirmation, when there is
+        // one. This was the constant 125, so the typer's Finalize stamped 125
+        // over whatever had been negotiated: a client told "confirmed — $150.00"
+        // at intake was invoiced $125 on delivery, and the number Admin agreed
+        // was thrown away without anyone touching the invoice.
+        costPerUnit: Number(order.workflow?.invoiceAmount) > 0
+          ? Number(order.workflow.invoiceAmount) : 125,
+        units: 1, locked: true,
+      }],
+      additionalCosts: [],
+      chargeOnCancel: false,
+    },
+  }
+}
+
+// Merge a stored row over the default shape.
+//
+// A stored fulfillment is whatever shape the row happens to hold — an older
+// build's, a partial write, or a payload someone truncated. The form reads
+// f.meta.address and comp.items[0] directly, so a row missing a section threw
+// and blanked the entire page: a row holding only {"legalDescription": ""}
+// unmounted FulfillmentBody with "Cannot read properties of undefined (reading
+// 'address')". Filling the gaps from the defaults turns a missing section into
+// an empty one, which the typer can see and fix.
+//
+// Stored values always win, including empty strings and empty arrays — the
+// typer may legitimately have deleted every deed — so only absent keys are
+// filled. Object-shaped sections merge one level deep so a row written before a
+// field existed still gets that field's default.
+export function hydrateFulfillment(order = {}, stored) {
+  const def = makeDefaultFulfillment(order)
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return def
+  const out = { ...def, ...stored }
+  for (const k of Object.keys(def)) {
+    const d = def[k], s = stored[k]
+    if (s == null) { out[k] = d; continue }
+    const plain = (x) => x && typeof x === 'object' && !Array.isArray(x)
+    if (plain(d) && plain(s)) out[k] = { ...d, ...s }
+  }
+  return out
+}
+
+// ── Completeness — 8 required sections (§2.3 "N of 8") ───────────────────────
+export function completeness(f) {
+  if (!f) return { items: [], done: 0, total: 8 }
+  const vest = f.deeds?.[0] || {}
+  const vestText = f.titleVesting?.isAuto ? titleVestingAuto(vest, f.meta?.county) : f.titleVesting?.text
+  const items = [
+    { key: 'parcels',     label: 'Parcel IDs',            done: (f.parcels || []).some(p => p.value.trim()) },
+    { key: 'effective',   label: 'Search Effective Date', done: !!f.searchEffectiveAt },
+    { key: 'deeds',       label: 'Deeds',                 done: !!(vest.grantor?.trim() && vest.grantee?.trim()) },
+    { key: 'vesting',     label: 'Title Vesting',         done: !!(vestText && vestText.trim()) },
+    { key: 'legal',       label: 'Legal Description',     done: !!f.legalDescription?.trim() },
+    { key: 'estate',      label: 'Estate Type',           done: !!f.estateType?.trim() },
+    { key: 'searchdoc',   label: 'Title Search Document', done: !!f.titleSearchDoc },
+    { key: 'requirements',label: 'Commitment Requirements', done: f.requirementsNone || (f.requirements || []).length > 0 },
+  ]
+  return { items, done: items.filter(i => i.done).length, total: items.length }
+}
+
+// File validation shared by both upload sections (§2.6).
+export const ACCEPTED_DOCS = '.pdf,.doc,.docx,application/pdf,application/msword,' +
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+export function validDocType(file) {
+  const name = (file.name || '').toLowerCase()
+  return /\.(pdf|doc|docx)$/.test(name)
+}
+export const fileKind = (name = '') =>
+  /\.pdf$/i.test(name) ? 'pdf' : /\.docx?$/i.test(name) ? 'word' : 'other'
