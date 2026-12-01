@@ -156,6 +156,13 @@ export const billingTermsAvailable = true
 export const vendorPayoutsAvailable = true
 export async function reportPayment() { throw new Error('reportPayment is the GCP provider\'s; this backend uses markOrderPayment.') }
 export async function verifyPayment() { throw new Error('verifyPayment is the GCP provider\'s; this backend confirms through saveOrder.') }
+// Additional fees and client creation are the GCP provider's (its API). Not
+// offered here: the screens hide the actions, and a call refuses.
+export const feesAvailable = false
+export const clientCreationAvailable = false
+export async function raiseOrderCharge() { throw new Error('Additional fees are not available on this backend.') }
+export async function resolveOrderCharge() { throw new Error('Additional fees are not available on this backend.') }
+export async function createAdminClient() { throw new Error('Creating a client is not available on this backend.') }
 export async function fetchNotifications() { return null }
 export async function markNotificationsRead() { return 0 }
 export async function markAllNotificationsRead() { return 0 }
