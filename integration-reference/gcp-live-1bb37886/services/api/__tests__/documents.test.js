@@ -1,8 +1,9 @@
 // Document upload rules (src/fileCheck.js), the Cloud Storage adapter
 // (src/storage.js, with the client library replaced through its `load`
 // parameter) and the document mapper. No database, network or real bucket.
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import { Readable, Writable } from 'node:stream'
 import {
   FileRejected, MAX_DOCUMENT_BYTES, cleanFilename, expectedType, sniffType, checkHead, wordMarkers, contentDisposition,
@@ -158,7 +159,7 @@ test('storage adapter: parts are joined by generation into a new attachment, and
   assert.deepEqual(calls.at(-1), ['request', 'orders/ZT-1/abc', { method: 'POST', uri: '/compose', qs: { ifGenerationMatch: 0 }, json: {
     destination: { contentType: 'text/plain', contentDisposition: 'attachment', cacheControl: 'private, no-store' },
     sourceObjects: [{ name: 'uploads/u/x/part-00000', generation: '11' }, { name: 'uploads/u/x/part-00001', generation: '12' }] } }])
-  await assert.rejects(s.compose('orders/ZT-1/abc', 'text/plain', parts), (e) => e.code === 412)          // never over a document
+  await s.compose('orders/ZT-1/abc', 'text/plain', parts)                   // repeated after a lost answer: it is there already
   assert.equal(await s.mark('uploads/u/x/claim', ''), true)
   assert.equal(await s.mark('uploads/u/x/claim', ''), false)
   assert.equal(await s.readMark('uploads/u/x/claim'), 'id')
@@ -168,6 +169,26 @@ test('storage adapter: parts are joined by generation into a new attachment, and
   assert.deepEqual(calls, [['list', { prefix: 'uploads/u/x/', versions: true }], ['delete', 'uploads/u/x/part-00001', { generation: 12 }, { ignoreNotFound: true }]])
   assert.equal(await s.purge('uploads/u/x/', { before: Date.parse('2026-12-22T10:00:01Z') }), 1)          // only what is older
 })
+
+test('removing several objects leaves the library\'s automatic retries on (the real library, a local server)', async () => {
+  const files = Array.from({ length: 5 }, (_, i) => ({ name: `uploads/u/x/part-${i}`, generation: String(i + 1), size: '3', timeCreated: '2026-12-22T10:00:00Z' }))
+  let failures = 1, asked = 0
+  const server = http.createServer((req, res) => {
+    if (req.method === 'DELETE') return res.writeHead(204).end()
+    asked++
+    if (failures-- > 0) return res.writeHead(503).end('{}')
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ items: files }))
+  }).listen(0, '127.0.0.1')
+  await new Promise((r) => server.once('listening', r))
+  vi.stubEnv('STORAGE_EMULATOR_HOST', `http://127.0.0.1:${server.address().port}`)
+  try {
+    const s = gcsStorage('zt-private-bucket')
+    assert.equal(await s.purge('uploads/u/x/'), 5)
+    failures = 1; asked = 0
+    assert.equal((await s.list('uploads/u/x/')).length, 5)                  // one 503 on the way is not an error for anyone
+    assert.equal(asked, 2)
+  } finally { vi.unstubAllEnvs(); server.closeAllConnections(); server.close() }
+}, 20_000)
 
 test('a document says whether the caller added it, when the query knows', () => {
   const row = { id: 'u1', order_id: 'RTS-1', kind: 'client', filename: 'n.txt', content_type: 'text/plain', size_bytes: '4', stored_at: null }

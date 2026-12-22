@@ -18,7 +18,10 @@ export function gcsStorage(bucketName, load = () => import('@google-cloud/storag
   let bucketPromise = null
   const bucket = () => {
     bucketPromise ??= load()
-      .then(({ Storage }) => new Storage().bucket(bucketName))
+      // Every call below may be repeated safely, so the library may retry them all.
+      // Its default switches retries off for this whole process the first time
+      // several deletes without a precondition run side by side (purge).
+      .then(({ Storage, IdempotencyStrategy }) => new Storage({ retryOptions: { idempotencyStrategy: IdempotencyStrategy?.RetryAlways } }).bucket(bucketName))
       .catch((err) => { bucketPromise = null; throw err })
     return bucketPromise
   }
@@ -63,14 +66,16 @@ export function gcsStorage(bucketName, load = () => import('@google-cloud/storag
         .sort((a, b) => (a.name < b.name ? -1 : 1))
     },
     // Join exactly these generations, in order, into a NEW document object. The
-    // library's own combine() would drop the attachment and cache settings.
+    // library's own combine() would drop the attachment and cache settings. The
+    // name is new to the database, so "already there" is this call's own doing:
+    // its answer was lost and the library asked again. The caller reads it back.
     async compose(name, contentType, parts) {
       const file = (await bucket()).file(name)
       await new Promise((resolve, reject) => {
         file.request({
           method: 'POST', uri: '/compose', qs: { ifGenerationMatch: 0 },
           json: { destination: asDocument(contentType), sourceObjects: parts.map((p) => ({ name: p.name, generation: p.generation })) },
-        }, (err) => (err ? reject(err) : resolve()))
+        }, (err) => (err && Number(err.code) !== 412 ? reject(err) : resolve()))
       })
     },
     // Remove what is under a prefix for good: every version, each by its

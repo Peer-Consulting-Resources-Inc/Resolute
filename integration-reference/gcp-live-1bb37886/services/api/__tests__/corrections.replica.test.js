@@ -15,7 +15,7 @@ const ON = /^resolute_gcp_test/.test(process.env.DB_NAME || '') && !!process.env
 
 describe.skipIf(!ON)('corrections on the production trigger set (disposable replica)', () => {
   const U = (n, role) => ({ id: `a0000000-0000-4000-8000-0000000000${n}`, role })
-  const ADMIN = U('04', 'admin'), TYPER = U('08', 'user'), CLIENT = U('10', 'client')
+  const ADMIN = U('04', 'admin'), TYPER = U('08', 'user'), OTHER = U('06', 'user'), CLIENT = U('10', 'client')
   const DAY = '2026-12-22', PDF = Buffer.from('%PDF-1.7\nreplica\n')
   const made = []
   let owner, server, base, closePool, objects = new Map()
@@ -120,6 +120,10 @@ describe.skipIf(!ON)('corrections on the production trigger set (disposable repl
     const o = await order(id)
     expect([o.assignedTo, o.assignedUserId, o.completedBy.screener]).toEqual(['user', TYPER.id, 'Admin'])
     expect((await order(id, TYPER)).id).toBe(id)
+    const seen = async (who) => (await call(who, 'GET', `/api/orders/${id}/documents`)).body.documents.map((d) => d.mine)
+    expect([await seen(ADMIN), await seen(TYPER)]).toEqual([Array(5).fill(true), Array(5).fill(false)])
+    expect([(await upload(OTHER, id, 'supplementary')).status, (await call(OTHER, 'PATCH', `/api/orders/${id}`, { updatedAt: o.updatedAt, status: 'delivery' })).status]).toEqual([403, 403])
+    expect((await upload(TYPER, id, 'supplementary')).status).toBe(201)
     expect((await call(CLIENT, 'PATCH', `/api/orders/${id}`, { updatedAt: o.updatedAt, status: 'delivered' })).status).toBe(403)
   })
 

@@ -107,7 +107,7 @@ export function documentsRouter(storage) {
       return refuse(req, res, 500, 'internal error')
     }
     let aborted = false
-    const markFailed = () => withUserClaims(req.user, (c) => docs.failUpload(c, up.id)).catch((err) => log(`could not mark ${up.id} failed`, err))
+    const markFailed = () => withUserClaims(req.user, (c) => docs.failUpload(c, up.id)).then(() => true, (err) => { log(`could not mark ${up.id} failed`, err); return false })
     const discard = () => storage.remove(up.objectName).catch((err) => log(`could not remove the object of ${up.id}`, err))
 
     // 2. The first bytes must prove the type the name claims.
@@ -180,8 +180,9 @@ export function documentsRouter(storage) {
       const row = await withUserClaims(req.user, (c) => docs.finishUpload(c, up.id, size, hash.digest('hex'), type))
       return res.status(201).json(toAppDocument(row))
     } catch (err) {
-      await discard()
-      await markFailed()
+      // Its answer may have been lost after it was recorded: then the row cannot
+      // be failed any more, and its file must stay.
+      if (await markFailed()) await discard()
       const r = refusalOf(err)
       if (r) return res.status(r[0]).json({ error: r[1] })
       log('finish failed', err)

@@ -16,7 +16,7 @@
 import { Router } from 'express'
 import { Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { withUserClaims } from '../db.js'
 import * as docs from '../repositories/documents.js'
 import { toAppDocument } from '../mappers.js'
@@ -27,7 +27,7 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ABANDONED_MS = 24 * 60 * 60 * 1000
-const STUCK_CLAIM_MS = 60 * 60 * 1000                      // the longest a Cloud Run request can last
+const STUCK_CLAIM_MS = 10 * 60 * 1000                      // finishing takes seconds; its request must have died
 const MAX_WAITING_BYTES = 1024 * 1024 * 1024               // unfinished parts one person may leave waiting
 const unavailable = 'document storage is not available'
 
@@ -127,10 +127,10 @@ export function documentPartsRouter(storage) {
       },
     })
     let aborted = false
-    const onAbort = () => { if (!req.complete) { aborted = true; checker.destroy(new Error('client aborted')) } }
+    const onAbort = () => { if (!req.readableEnded) { aborted = true; checker.destroy(new Error('client aborted')) } }
     req.on('close', onAbort)
     req.on('error', onAbort)
-    if (req.destroyed && !req.complete) onAbort()          // gone while storage was opening
+    if (req.destroyed) onAbort()                           // gone while storage was opening
     else req.pipe(checker)
     try {
       await pipeline(checker, writer)
@@ -160,26 +160,39 @@ export function documentPartsRouter(storage) {
     const claim = `${prefix}claim`, done = `${prefix}done`
     const purge = (opts) => storage.purge(prefix, opts).catch((err) => log('could not remove parts', err))
 
+    // The claim keeps two requests from finishing one upload at the same time. It
+    // carries this request's own token, so nobody removes another's, and a claim
+    // whose confirmation was lost is still recognized as ours.
+    const token = randomUUID()
+    const held = async () => (await storage.readMark(claim)) === token
+    const take = async () => (await storage.mark(claim, token)) || held()
+    const release = async () => {
+      try { if (await held()) await storage.purge(claim) } catch (err) { log('could not release an upload', err) }
+    }
     // Asked again because the answer was lost: the same document, not a second one.
-    // The claim keeps two requests from finishing one upload at the same time.
+    const alreadyFinished = async () => {
+      const id = await storage.readMark(done)
+      if (!id) return false
+      const row = UUID.test(id) ? await withUserClaims(req.user, (c) => docs.getDocument(c, id)) : null
+      if (row) res.json(toAppDocument(row))
+      else res.status(409).json({ error: 'this upload was already finished' })
+      return true
+    }
     let parts
     try {
-      const finished = await storage.readMark(done)
-      if (finished) {
-        const row = UUID.test(finished) ? await withUserClaims(req.user, (c) => docs.getDocument(c, finished)) : null
-        return row ? res.json(toAppDocument(row)) : res.status(409).json({ error: 'this upload was already finished' })
-      }
-      if (!(await storage.mark(claim, ''))) {
+      if (await alreadyFinished()) return undefined
+      if (!(await take())) {
         await storage.purge(claim, { before: Date.now() - STUCK_CLAIM_MS })
-        if (!(await storage.mark(claim, ''))) return res.status(409).json({ error: 'this upload is being finished; wait a moment', finishing: true })
+        if (!(await take())) return res.status(409).json({ error: 'this upload is being finished; wait a moment', finishing: true })
       }
+      // The request that held the claim before may have finished in between.
+      if (await alreadyFinished()) { await release(); return undefined }
       parts = await storage.list(`${prefix}part-`)
     } catch (err) {
       log('storage unavailable', err)
-      await storage.purge(claim).catch(() => {})
+      await release()
       return res.status(503).json({ error: 'document storage is unavailable; try again' })
     }
-    const release = () => storage.purge(claim).catch((err) => log('could not release an upload', err))
 
     const total = parts.reduce((a, p) => a + p.size, 0)
     if (!parts.length || total !== size || parts.some((p, i) => p.name !== partName(prefix, i))) {
@@ -196,31 +209,51 @@ export function documentPartsRouter(storage) {
       await purge()
       return res.status(r[0]).json({ error: r[1] })
     }
+    // The object goes only once the database says it is no document: when the
+    // answer to finishUpload is lost, the document may exist. True if undone.
     const undo = async () => {
-      await storage.remove(up.objectName).catch((err) => log(`could not remove the object of ${up.id}`, err))
-      await withUserClaims(req.user, (c) => docs.failUpload(c, up.id)).catch((err) => log(`could not mark ${up.id} failed`, err))
+      try {
+        await withUserClaims(req.user, (c) => docs.failUpload(c, up.id))
+      } catch (err) {
+        log(`could not mark ${up.id} failed`, err)
+        return false
+      }
+      await storage.purge(up.objectName).catch((err) => log(`could not remove the object of ${up.id}`, err))
+      return true
+    }
+    const stored = async (row) => {
+      await storage.mark(done, up.id).catch((err) => log('could not note a finished upload', err))
+      await purge({ keep: (name) => name === done })
+      return res.status(201).json(toAppDocument(row))
     }
     try {
       await storage.compose(up.objectName, type, parts)
       const hash = createHash('sha256'), check = wholeFileCheck(type)
-      let read = 0
+      let read = 0, rejected = null
       const object = await storage.reader(up.objectName)
       await pipeline(object.stream, new Writable({
         write(chunk, _enc, cb) {
           read += chunk.length
           hash.update(chunk)
-          try { check.feed(chunk) } catch (err) { return cb(err) }
+          // Read on after a refusal: the library closes every Cloud Storage
+          // connection of this process when a read is cut short.
+          try { if (!rejected) check.feed(chunk) } catch (err) { rejected = err }
           return cb()
         },
       }))
+      if (rejected) throw rejected
       check.finish()
       if (read !== size || object.size !== size) throw Object.assign(new Error('size mismatch'), { code: 'SIZE_MISMATCH' })
-      const row = await withUserClaims(req.user, (c) => docs.finishUpload(c, up.id, size, hash.digest('hex'), type))
-      await storage.mark(done, up.id).catch((err) => log('could not note a finished upload', err))
-      await purge({ keep: (name) => name === done })
-      return res.status(201).json(toAppDocument(row))
+      if (!(await held())) {                               // DELETE took it back meanwhile
+        await undo()
+        return res.status(409).json({ error: 'this upload was cancelled' })
+      }
+      return await stored(await withUserClaims(req.user, (c) => docs.finishUpload(c, up.id, size, hash.digest('hex'), type)))
     } catch (err) {
-      await undo()
+      if (!(await undo())) {
+        const row = await withUserClaims(req.user, (c) => docs.getDocument(c, up.id)).catch(() => null)
+        if (row) return stored(row)
+      }
       const r = refusalOf(err)
       if (r) { await purge(); return res.status(r[0]).json({ error: r[1] }) }
       log('assembling failed', err)
@@ -233,8 +266,10 @@ export function documentPartsRouter(storage) {
     res.set('Cache-Control', 'no-store')
     if (!UUID.test(req.params.uploadId)) return res.status(400).json({ error: 'invalid upload id' })
     if (!storage) return res.status(503).json({ error: unavailable })
+    const prefix = prefixOf(req.user, req.params.uploadId)
     try {
-      return res.json({ removed: await storage.purge(prefixOf(req.user, req.params.uploadId)) })
+      if (await storage.readMark(`${prefix}done`)) return res.status(409).json({ error: 'this file is already on the order', finished: true })
+      return res.json({ removed: await storage.purge(prefix) })
     } catch (err) {
       log('could not cancel an upload', err)
       return res.status(503).json({ error: 'document storage is unavailable' })

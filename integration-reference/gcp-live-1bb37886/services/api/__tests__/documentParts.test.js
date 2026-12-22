@@ -1,5 +1,5 @@
-// Files over 25 MB, sent in parts (src/routes/documentParts.js), as the server
-// mounts them. Firebase and the database are stubbed; storage is in memory. The
+// Document uploads and downloads as the server mounts them: files over 25 MB in
+// parts (src/routes/documentParts.js), and the single request (documents.js). Firebase and the database are stubbed; storage is in memory. The
 // database's own decisions run in corrections.replica.test.js, Cloud Storage's
 // requests are pinned in documents.test.js.
 import { test, vi, beforeAll, afterAll, beforeEach } from 'vitest'
@@ -11,7 +11,7 @@ process.env.DB_USER ??= 'unit_test_app'
 process.env.DB_PASSWORD ??= 'unit-test-placeholder'
 process.env.DB_NAME ??= 'unit_test'
 
-const h = vi.hoisted(() => ({ user: null, rows: [], refuse: null, begins: 0 }))
+const h = vi.hoisted(() => ({ user: null, rows: [], refuse: null, begins: 0, answerLost: false }))
 vi.mock('../src/auth.js', async (importOriginal) => ({
   ...(await importOriginal()),
   verifyBearer: async (header) => (header === 'Bearer ok' ? { uid: 'x' } : null),
@@ -22,7 +22,10 @@ vi.mock('../src/db.js', async (importOriginal) => ({
   ...(await importOriginal()),
   withUserClaims: async (user, fn) => {
     const before = structuredClone(h.rows)
-    try { return await fn({ user }) } catch (err) { h.rows = before; throw err }
+    let out
+    try { out = await fn({ user }) } catch (err) { h.rows = before; throw err }
+    if (h.answerLost && out?.status === 'stored') { h.answerLost = false; throw new Error('Connection terminated unexpectedly') }   // committed, but nobody was told
+    return out
   },
 }))
 vi.mock('../src/repositories/documents.js', async (importOriginal) => {
@@ -31,8 +34,9 @@ vi.mock('../src/repositories/documents.js', async (importOriginal) => {
     h.begins++
     if (h.refuse) throw h.refuse
     const row = { id: crypto.randomUUID(), order_id: orderId, kind, filename, content_type: contentType, status: 'uploading', by: c.user.id }
+    row.object_name = `orders/${orderId}/${row.id}`
     h.rows.push(row)
-    return { id: row.id, objectName: `orders/${orderId}/${row.id}` }
+    return { id: row.id, objectName: row.object_name }
   }
   return {
     ...real,
@@ -42,7 +46,11 @@ vi.mock('../src/repositories/documents.js', async (importOriginal) => {
       await withClaims(user, async (c) => { await beginUpload(c, ...upload); throw undo }).catch((e) => { if (e !== undo) throw e })
     },
     finishUpload: async (_c, id, size, sha256) => Object.assign(h.rows.find((r) => r.id === id), { status: 'stored', size_bytes: size, sha256, stored_at: '2026-12-22T10:00:00Z', mine: true }),
-    failUpload: async (_c, id) => { h.rows.find((r) => r.id === id).status = 'failed' },
+    failUpload: async (_c, id) => {
+      const row = h.rows.find((r) => r.id === id)
+      if (row.status === 'stored') throw Object.assign(new Error('documents: upload not found'), { code: 'P0002' })
+      row.status = 'failed'
+    },
     getDocument: async (_c, id) => h.rows.find((r) => r.id === id && r.status === 'stored') || null,
   }
 })
@@ -52,7 +60,7 @@ const objects = new Map(), gone = []
 let failCompose = 0, corrupt = false, generation = 0
 const put = (name, data, created = Date.now()) => objects.set(name, { data, generation: String(++generation), created })
 const storage = {
-  async writer() { throw new Error('the single-request path is not used here') },
+  async writer(name) { const c = []; return new Writable({ write(b, _e, cb) { c.push(b); cb() }, final(cb) { put(name, Buffer.concat(c)); cb() } }) },
   async partWriter(name) { const c = []; return new Writable({ write(b, _e, cb) { c.push(b); cb() }, final(cb) { put(name, Buffer.concat(c)); cb() } }) },
   async list(prefix) { return [...objects].filter(([n]) => n.startsWith(prefix)).map(([name, o]) => ({ name, size: o.data.length, generation: o.generation, created: o.created })).sort((a, b) => (a.name < b.name ? -1 : 1)) },
   async compose(name, _type, parts) {
@@ -81,7 +89,7 @@ beforeAll(async () => {
 })
 afterAll(() => new Promise((r) => server.close(r)))
 const USER = { id: 'a0000000-0000-4000-8000-000000000008', role: 'user' }
-beforeEach(() => { h.user = USER; h.rows = []; h.refuse = null; h.begins = 0; objects.clear(); gone.length = 0; failCompose = 0; corrupt = false; vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { h.user = USER; h.rows = []; h.refuse = null; h.begins = 0; h.answerLost = false; vi.restoreAllMocks(); objects.clear(); gone.length = 0; failCompose = 0; corrupt = false; vi.spyOn(console, 'error').mockImplementation(() => {}) })
 
 const MB = 1024 * 1024
 const sha = (b) => createHash('sha256').update(b).digest('hex')
@@ -202,7 +210,7 @@ test('storage trouble while joining: no document, the parts stay, asking again f
   assert.deepEqual(h.rows.map((x) => x.status), ['failed', 'failed', 'stored'])
 })
 
-test('one finish at a time; a stuck one is released after an hour', async () => {
+test('one finish at a time; a stuck one is released after ten minutes', async () => {
   const file = { data: pdf(5000) }, id = randomUUID()
   await sendAll(id, file)
   const two = await Promise.all([complete(id, file), complete(id, file)])
@@ -212,8 +220,57 @@ test('one finish at a time; a stuck one is released after an hour', async () => 
   await sendAll(other, file)
   put(`uploads/${USER.id}/${other}/claim`, Buffer.alloc(0), Date.now() - 5 * 60000)
   assert.deepEqual(await complete(other, file), { status: 409, body: { error: 'this upload is being finished; wait a moment', finishing: true } })
-  put(`uploads/${USER.id}/${other}/claim`, Buffer.alloc(0), Date.now() - 61 * 60000)
+  put(`uploads/${USER.id}/${other}/claim`, Buffer.alloc(0), Date.now() - 11 * 60000)
   assert.equal((await complete(other, file)).status, 201)
+})
+
+// Run `fn` once, just before the storage call `name` is carried out.
+const before = (name, fn) => vi.spyOn(storage, name).mockImplementationOnce(async (...args) => { await fn(...args); vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); return storage[name](...args) })
+
+test('asking twice at once never makes two documents, and never denies the one there is', async () => {
+  const file = { data: pdf(5000) }, id = randomUUID(), at = `uploads/${USER.id}/${id}`
+  await sendAll(id, file, 2000)
+  // the first request finishes between the second one's look and its claim
+  let first
+  before('mark', async () => { vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); first = await complete(id, file) })
+  const second = await complete(id, file)
+  assert.deepEqual([first.status, second.status, second.body.id === first.body.id, h.rows.length], [201, 200, true, 1])
+  assert.deepEqual(left(), [`${at}/done`])
+  // a storage error in one request leaves the other's claim alone
+  const other = randomUUID(), claim = `uploads/${USER.id}/${other}/claim`
+  await sendAll(other, file)
+  put(claim, Buffer.from('the other request'))
+  vi.spyOn(storage, 'readMark').mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 503 }))
+  assert.equal((await complete(other, file)).status, 503)
+  assert.ok(objects.has(claim))
+  assert.equal((await complete(other, file)).body.finishing, true)
+})
+
+test('a lost answer: a claim that did arrive is ours; a document that was recorded keeps its file', async () => {
+  const file = { data: pdf(5000) }
+  let id = randomUUID()
+  await sendAll(id, file)
+  before('mark', async (name, text) => { put(name, Buffer.from(text)) })     // created; the library's own repeat then finds it there
+  assert.equal((await complete(id, file)).status, 201)
+  id = randomUUID()
+  await sendAll(id, file)
+  h.answerLost = true
+  const r = await complete(id, file)
+  assert.deepEqual([r.status, h.rows.map((x) => x.status)], [201, ['stored', 'stored']])
+  assert.ok(objects.get(`orders/RTS-1/${r.body.id}`).data.equals(file.data))
+  assert.equal((await complete(id, file)).body.id, r.body.id)
+})
+
+test('cancel while it is being finished leaves no document; once finished it says so', async () => {
+  const file = { data: pdf(5000) }, id = randomUUID()
+  await sendAll(id, file)
+  before('reader', async () => { assert.equal((await send('DELETE', root(id))).status, 200) })
+  assert.deepEqual(await complete(id, file), { status: 409, body: { error: 'this upload was cancelled' } })
+  assert.deepEqual([h.rows.map((x) => x.status), [...objects.keys()]], [['failed'], []])
+  await sendAll(id, file)
+  assert.equal((await complete(id, file)).status, 201)
+  const late = await send('DELETE', root(id))
+  assert.deepEqual([late.status, late.body.finished, h.rows.at(-1).status], [409, true, 'stored'])
 })
 
 test('cancel removes the parts; what was abandoned a day ago goes with the next large upload; waiting parts are bounded', async () => {
@@ -228,4 +285,30 @@ test('cancel removes the parts; what was abandoned a day ago goes with the next 
   const list = storage.list
   storage.list = async () => [{ size: 1000 * MB }]
   try { assert.equal((await part(randomUUID(), 0, file.data, { ...file, size: 50 * MB })).status, 429) } finally { storage.list = list }
+})
+
+test('one request, up to 25 MB: the whole file must hold its type; nothing refused is kept', async () => {
+  const post = (name, data, kind = 'client') => send('POST', `/api/orders/RTS-1/documents?${new URLSearchParams({ kind, filename: name })}`, data)
+  const zip = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(3000, 2)])
+  assert.equal((await post('a.docx', zip)).status, 415)
+  assert.equal((await post('n.txt', Buffer.concat([Buffer.alloc(9000, 'a'), Buffer.from([0])]))).status, 415)
+  assert.equal((await post('n.txt', Buffer.from('ok'), 'message')).status, 415)
+  assert.deepEqual([objects.size, h.rows.map((r) => r.status)], [0, ['failed', 'failed']])
+  const text = Buffer.from('Lot 12\r\ncaf\u00e9')
+  const r = await post('n.txt', text)
+  assert.deepEqual([r.status, r.body.name, r.body.size, r.body.mine], [201, 'n.txt', text.length, true])
+  assert.ok(objects.get(`orders/RTS-1/${r.body.id}`).data.equals(text))
+})
+
+test('downloads: the length is announced up to what Cloud Run may answer in one piece, and left out above it', async () => {
+  const get = async (size, type, name) => {
+    const id = randomUUID(), data = Buffer.alloc(size, 'a')
+    h.rows.push({ id, order_id: 'RTS-1', kind: 'client', filename: name, content_type: type, size_bytes: String(size), status: 'stored', object_name: `orders/RTS-1/${id}` })
+    put(`orders/RTS-1/${id}`, data)
+    const res = await fetch(`${base}/api/documents/${id}/content`, { headers: { authorization: 'Bearer ok' } })
+    assert.equal((await res.arrayBuffer()).byteLength, size)
+    return ['content-length', 'content-type', 'content-disposition', 'x-content-type-options'].map((k) => res.headers.get(k))
+  }
+  assert.deepEqual(await get(MB, 'application/pdf', 'a.pdf'), [String(MB), 'application/pdf', 'attachment; filename="a.pdf"; filename*=UTF-8\'\'a.pdf', 'nosniff'])
+  assert.deepEqual((await get(40 * MB, 'text/plain', 'n.txt')).slice(0, 2), [null, 'text/plain; charset=utf-8'])
 })
