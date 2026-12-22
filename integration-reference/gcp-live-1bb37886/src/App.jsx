@@ -1,9 +1,10 @@
-import React, { lazy, Suspense } from 'react'
+import React, { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { OrderProvider } from './context/OrderContext'
 import { FulfillmentProvider } from './context/FulfillmentContext'
 import { SupportProvider } from './context/SupportContext'
+import { canEnter, homeFor, rememberWorkspace } from './lib/workspace'
 import { isSupabaseConfigured, backendName, backendNotice, isAuthConfigured } from './lib/backend'
 import LoginPage from './pages/LoginPage'
 import SetPassword from './pages/SetPassword'
@@ -63,6 +64,9 @@ function GcpModeBanner() {
 function ProtectedRoute({ children, allowedRole }) {
   const { user, ready } = useAuth()
   const location = useLocation()
+  // An admin's workspace is wherever they last went (the switch in the user menu).
+  const entered = user?.role === 'admin' && canEnter(user.role, allowedRole)
+  useEffect(() => { if (entered) rememberWorkspace(allowedRole) }, [entered, allowedRole])
   // Wait for the session check. Treating "not resolved yet" as "signed out" is
   // what made every refresh and every emailed deep link land on the login page.
   if (!ready) return <SessionGate />
@@ -74,7 +78,7 @@ function ProtectedRoute({ children, allowedRole }) {
     const from = location.pathname + location.search
     return <Navigate to={allowedRole === 'client' ? '/login' : '/staff'} replace state={{ from }} />
   }
-  if (user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
+  if (!canEnter(user.role, allowedRole)) return <Navigate to={`/${user.role}`} replace />
   return children
 }
 
@@ -82,7 +86,7 @@ function RoleRedirect() {
   const { user, ready } = useAuth()
   if (!ready) return <SessionGate />
   if (!user) return <Navigate to="/login" replace />
-  return <Navigate to={`/${user.role}`} replace />
+  return <Navigate to={homeFor(user.role)} replace />
 }
 
 // When an invite / password-reset link has been opened, take over the whole app

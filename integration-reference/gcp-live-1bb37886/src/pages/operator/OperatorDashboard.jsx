@@ -16,6 +16,8 @@ import OrderDetailLayout, { DetailGrid, Panel, ActivityTab } from '../../compone
 import NotificationSettings from '../../components/NotificationSettings'
 import { ROLE_COLOR } from '../../lib/ui'
 import { emailDeliveryOffered } from '../../lib/backend'
+import { useProfiles } from '../../lib/useProfiles'
+import { worksOnDesk } from '../../lib/workspace'
 
 const NAV = [
   { path: '/user',          label: 'Dashboard', icon: LayoutDashboard },
@@ -33,6 +35,12 @@ const STAGE = {
   delivery: { label: 'Delivery',     color: '#b45309', verb: 'Deliver to client' },
 }
 const ASSIGN = [['in_house', 'In-House'], ['abs', 'ABS (Abstract)'], ['both', 'Both']]
+
+// Who an order on the desk belongs to -- shown to an admin, who works any of them.
+function OwnerName({ id }) {
+  const owner = useProfiles().find(p => p.id === id)
+  return <>{owner?.name || (id ? 'a production user' : 'nobody yet')}</>
+}
 
 // Full-page order detail that adapts to whichever stage the order is in.
 // Route: /user/orders/:id  (the typing stage hands off to the full
@@ -65,7 +73,8 @@ function OperatorOrderPage() {
 
   // Actionable only when the order is on the Production Desk with a stage left to
   // work; delivered or parked-with-Admin is view-only (Sagar's guard).
-  const isActionable = order.status !== 'delivered' && !!role && order.assignedTo === 'user' && order.assignedUserId === user?.id
+  const isActionable = order.status !== 'delivered' && !!role && worksOnDesk(order, user)
+  const isAdmin = user?.role === 'admin'
   // Routing model (E2): a PLANNED order moves to the next stage's pre-assigned
   // owner on completion — no Admin gate, and the worker never picks who gets it.
   // `routeStep` builds the exact move the DB guard accepts. Orders placed before
@@ -113,6 +122,11 @@ function OperatorOrderPage() {
       </Panel>
     ) : (
       <div className="space-y-4">
+        {isAdmin && (
+          <p role="note" className="rounded-xl px-4 py-3 text-[13px]" style={{ background: 'rgba(36,65,229,0.08)', border: '1px solid rgba(36,65,229,0.28)', color: '#1B34C4' }}>
+            This stage is assigned to <OwnerName id={order.assignedUserId} />. If you complete it, it is recorded under your name.
+          </p>
+        )}
         {role === 'screener' && (
           <>
             <Panel title="Assign search to">
@@ -234,7 +248,7 @@ function OperatorOrderPage() {
                 title="Send this order to Admin with your note for a disruption or query"
                 style={{ background:'transparent', border:'1px solid rgba(18,40,76,0.15)',
                   color: notes.trim() ? '#a16207' : '#9AA8BF', cursor: notes.trim() ? 'pointer' : 'not-allowed' }}>
-                Escalate to Admin{notes.trim() ? '' : ' (add a note first)'}
+                {isAdmin ? 'Return to the Admin queue' : 'Escalate to Admin'}{notes.trim() ? '' : ' (add a note first)'}
               </button>
             )}
           </>
@@ -259,7 +273,13 @@ function OperatorOrderPage() {
       <Panel title="Attached documents"><AttachedDocs workflow={order.workflow} /></Panel>
     )},
     { key:'messages', label:'Messages', icon:Inbox, badge: msgCount || null, render: () => (
-      <Panel><OrderMessages order={order} accent={ROLE_COLOR} /></Panel>
+      <Panel>
+        <OrderMessages order={order} accent={ROLE_COLOR} />
+        {isAdmin && (
+          <button type="button" onClick={() => navigate(`/admin/orders/${encodeURIComponent(order.id)}?tab=inbox`)}
+            className="text-xs font-semibold underline" style={{ color: ROLE_COLOR }}>Reply to the client in the Admin workspace</button>
+        )}
+      </Panel>
     )},
     { key:'activity', label:'Activity', icon:Clock, render: () => (
       <ActivityTab order={order} accent={ROLE_COLOR} />
@@ -301,7 +321,9 @@ function OperatorHome() {
   // as actionable was a trap: any action on them was refused by the database
   // ("Not saved — you no longer own this order") and lost on refresh. An order
   // with no owner isn't workable until Admin assigns one.
-  const actionable = active.filter(o => o.assignedTo === 'user' && o.assignedUserId === user?.id)
+  // An admin working here sees the whole desk, with each order's owner.
+  const isAdmin = user?.role === 'admin'
+  const actionable = active.filter(o => worksOnDesk(o, user))
   const awaiting   = active.filter(o => o.workflow?.singleSeating && o.assignedTo !== 'user')
   const byStage = (r) => actionable.filter(o => nextRoleFor(o) === r).length
 
@@ -309,7 +331,9 @@ function OperatorHome() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold" style={{ color: '#12284C' }}>Production Workspace</h1>
-        <p className="text-sm" style={{ color: '#3D5171' }}>Orders assigned to you. Complete your stage and it moves to the next person automatically. Stuck on a disruption or query? Escalate to Admin with a note.</p>
+        <p className="text-sm" style={{ color: '#3D5171' }}>{isAdmin
+          ? 'Every order on the production desk, whoever it is assigned to. A stage you complete is recorded under your name.'
+          : 'Orders assigned to you. Complete your stage and it moves to the next person automatically. Stuck on a disruption or query? Escalate to Admin with a note.'}</p>
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {Object.entries(STAGE).map(([r, s]) => (
@@ -342,7 +366,7 @@ function OperatorHome() {
                     {o.priority === 'rush' && <span className="text-xs font-semibold px-2 py-0.5 rounded-md" style={{ background: 'rgba(220,80,60,0.18)', color: '#dc2626' }}>RUSH</span>}
                   </div>
                   <div className="font-medium text-sm mt-0.5 truncate" style={{ color: '#12284C' }}>{displayClient(o, user)}</div>
-                  <div className="text-xs" style={{ color: '#5C6E8C' }}>{o.type} · {o.state}, {o.county}</div>
+                  <div className="text-xs" style={{ color: '#5C6E8C' }}>{o.type} · {o.state}, {o.county}{isAdmin && <> · Assigned to <OwnerName id={o.assignedUserId} /></>}</div>
                 </div>
                 <div className="text-right flex-shrink-0">
                   <span className="text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: `${s.color}22`, color: s.color }}>{s.label}</span>
@@ -352,7 +376,7 @@ function OperatorHome() {
               </motion.div>
             )
           })}
-          {actionable.length === 0 && <div className="text-sm text-center py-6" style={{ color: '#5C6E8C' }}>No orders assigned to your desk. Admin routes orders here from the Assign modal.</div>}
+          {actionable.length === 0 && <div className="text-sm text-center py-6" style={{ color: '#5C6E8C' }}>{isAdmin ? 'No orders on the production desk.' : 'No orders assigned to your desk.'} Admin routes orders here from the Assign modal.</div>}
         </div>
       </div>
 

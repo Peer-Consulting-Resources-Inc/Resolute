@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth, toErrorMessage } from '../context/AuthContext'
+import { landingFor } from '../lib/workspace'
 import { backendName, authConfigError, passwordResetAvailable, requestPasswordReset } from '../lib/backend'
 import {
   ShieldCheck, Users,
@@ -43,12 +44,9 @@ export default function LoginPage({ variant = 'client' }) {
 
   // Where to land after signing in. ProtectedRoute stashes the page the user
   // was trying to reach (a notification's deep link, typically); honour it only
-  // when it belongs to the role that just signed in, otherwise ProtectedRoute
+  // when the role that just signed in may open it, otherwise ProtectedRoute
   // would immediately bounce them and the redirect would be a wasted hop.
-  const destinationFor = (role) => {
-    const from = location.state?.from
-    return (typeof from === 'string' && from.startsWith(`/${role}/`)) ? from : `/${role}`
-  }
+  const destinationFor = (role) => landingFor(role, location.state?.from)
   const isStaff = variant === 'staff'
   const showPicker = isStaff && SHOW_DEMO && !IS_GCP
   const [selectedRole, setSelectedRole] = useState(null)

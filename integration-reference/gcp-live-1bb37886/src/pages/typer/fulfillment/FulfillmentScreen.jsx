@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowLeft, MoreHorizontal, Check, Circle, AlertTriangle, ChevronDown, Plus, Minus,
@@ -559,12 +559,17 @@ function Finalize({ comp, order, f, user, navigate }) {
   // no longer prints ‹token› placeholders, but a blank in a legal instrument is
   // still the typer's to fill, so say so here rather than let it ship quietly.
   const gaps = useMemo(() => unfilledClauses(f), [f])
-  const isAdmin = user?.role === 'admin'
+  // The Admin workspace's own wording and way back; an admin working in Production
+  // submits as that desk does. There (and for a production user, whom the server
+  // would refuse) typing can be submitted only when it is the stage due.
+  const isAdmin = useLocation().pathname.startsWith('/admin/')
+  const due = nextRoleFor(order)
+  const notDue = isAdmin ? !!order.completedDates?.typer : due !== 'typer'
   // Every stage parks with Admin for approval before the next one (CLAUDE.md);
   // typing is no exception, from either the typer portal or the Single Seating
   // desk — so this path never calls completeStep.
   const submit = async () => {
-    if (!ready || submitting) return
+    if (!ready || submitting || notDue) return
     setSubmitting(true)
     // Stamp the final invoice total on the order — this becomes the payable
     // amount on the client Billing page (replaces the estimate).
@@ -665,9 +670,14 @@ function Finalize({ comp, order, f, user, navigate }) {
           </div>
         </div>
       )}
+      {notDue && (
+        <p role="note" className="text-[12.5px] mb-3" style={{ color: T.warn }}>
+          {order.completedDates?.typer ? 'Typing is already complete on this order.' : 'Typing cannot be submitted yet: an earlier stage of this order is not complete.'}
+        </p>
+      )}
       <div className="flex items-center gap-2 flex-wrap">
         <GhostButton icon={FileText} onClick={() => setShowDoc(true)}>Generate Commitment Document</GhostButton>
-        <AccentButton icon={Send} disabled={!ready || submitting} onClick={submit}>
+        <AccentButton icon={Send} disabled={!ready || submitting || notDue} onClick={submit}>
           {submitting ? 'Generating…' : isAdmin ? 'Mark typing complete' : 'Submit'}
         </AccentButton>
       </div>

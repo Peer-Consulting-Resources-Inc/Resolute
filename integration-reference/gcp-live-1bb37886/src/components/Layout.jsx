@@ -7,7 +7,8 @@ import { useSupport } from '../context/SupportContext'
 import { useServerNotifications } from '../lib/useNotifications'
 import { clientCode as codeByName } from '../data/mockData'
 import { ROLE_COLOR } from '../lib/ui'
-import { LogOut, Bell, ChevronDown, Menu } from 'lucide-react'
+import { forgetWorkspace } from '../lib/workspace'
+import { LogOut, Bell, ChevronDown, Menu, ArrowLeftRight } from 'lucide-react'
 
 // BUG_001: notifications derive from the live activity feed. A stable per-item
 // key (durable id, else time+text) lets us track which the signed-in user has
@@ -27,13 +28,15 @@ const notifOrderId = (n) => n.orderId || String(n.action || '').match(/RTS-\d+/)
 const ORDER_ROUTE = { admin: '/admin/orders', client: '/client/orders', production: '/user/orders' }
 // GCP mode: a server notification's destination for this portal -- the order,
 // its messages, the support conversation or Billing (null where the portal has none).
-const serverRoute = (role, n) => {
-  if (n.target === 'support') return role === 'admin' ? '/admin/support' : role === 'client' ? '/client/support' : null
-  if (n.target === 'billing') return role === 'admin' ? '/admin/billing' : role === 'client' ? '/client/billing' : null
+// An admin in the Production workspace answers clients and bills in Admin.
+const serverRoute = (role, n, admin) => {
+  if (admin && n.target === 'messages' && n.orderId) return `/admin/orders/${encodeURIComponent(n.orderId)}?tab=inbox`
+  if (n.target === 'support') return admin ? '/admin/support' : role === 'client' ? '/client/support' : null
+  if (n.target === 'billing') return admin ? '/admin/billing' : role === 'client' ? '/client/billing' : null
   if (!n.orderId || !ORDER_ROUTE[role]) return null
   if (n.target === 'messages') {
     if (role === 'client') return `/client/messages?order=${encodeURIComponent(n.orderId)}`
-    return `${ORDER_ROUTE[role]}/${encodeURIComponent(n.orderId)}?tab=${role === 'admin' ? 'inbox' : 'messages'}`
+    return `${ORDER_ROUTE[role]}/${encodeURIComponent(n.orderId)}?tab=messages`
   }
   return `${ORDER_ROUTE[role]}/${encodeURIComponent(n.orderId)}`
 }
@@ -83,7 +86,7 @@ export default function Layout({ children, navItems, role, roleColor = ROLE_COLO
   const orderIds = useMemo(() => new Set(orders.map(o => o.id)), [orders])
   const notifRoute = (n) => {
     if (server.enabled) {
-      const to = serverRoute(role, n)
+      const to = serverRoute(role, n, user?.role === 'admin')
       return to && (!n.orderId || orderIds.has(n.orderId)) ? to : null
     }
     const id = notifOrderId(n)
@@ -128,7 +131,7 @@ export default function Layout({ children, navItems, role, roleColor = ROLE_COLO
     navigate(to)
   }
 
-  const handleLogout = () => { logout(); navigate('/login') }
+  const handleLogout = () => { forgetWorkspace(); logout(); navigate('/login') }
 
   // One sidebar treatment for every portal: navy ground, indigo active state,
   // cyan badges. Cyan on navy is 6.2:1, so badges stay legible; cyan is never
@@ -409,8 +412,18 @@ export default function Layout({ children, navItems, role, roleColor = ROLE_COLO
             <AnimatePresence>
               {showUserMenu && (
                 <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
-                  className="absolute right-0 top-full mt-2 w-48 p-1 z-50 rounded-xl border shadow-lg"
+                  className="absolute right-0 top-full mt-2 w-56 p-1 z-50 rounded-xl border shadow-lg"
                   style={{ background: T.menuBg, borderColor: T.menuBdr }}>
+                  {/* Admins work in both staff workspaces; the server allows them every production action. */}
+                  {user?.role === 'admin' && (
+                    <button className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-left transition-colors"
+                      style={{ color: T.menuText }}
+                      onMouseOver={e => e.currentTarget.style.background = T.menuHover}
+                      onMouseOut={e => e.currentTarget.style.background = 'transparent'}
+                      onClick={() => { setShowUserMenu(false); navigate(role === 'production' ? '/admin' : '/user') }}>
+                      <ArrowLeftRight className="w-4 h-4 flex-shrink-0" /> {role === 'production' ? 'Switch to Admin' : 'Switch to Production'}
+                    </button>
+                  )}
                   <button className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors"
                     style={{ color: T.menuText }}
                     onMouseOver={e => e.currentTarget.style.background = T.menuHover}
