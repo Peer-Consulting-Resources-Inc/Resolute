@@ -72,14 +72,14 @@ the role that owns `public.order_documents`:
 T=integration-reference/gcp-live-1bb37886/gcp; N=20261222000000_document_types_and_sizes.sql
 psql -X -v phase=before -f $T/checks/$N                                   # note FINGERPRINT=...
 gcp/migrate.sh --app-user <api login> $T/migrations/$N                    # dry run, rolled back
-CONFIRM_DATABASE=$PGDATABASE RESOLUTE_CHANGE_APPROVAL=<reference> \
+CONFIRM_DATABASE=resolute_live RESOLUTE_CHANGE_APPROVAL=<reference> \
   gcp/migrate.sh --apply --app-user <api login> $T/migrations/$N
 psql -X -v phase=after -v before='<fingerprint>' -f $T/checks/$N          # CHECK_RESULT=PASS
 ```
 
 `migrate.sh` brackets every run with the fee migration's preflight, which this one
 does not need. Without it, `psql -X -f $T/migrations/$N` is the dry run and
-`psql -X -v apply=true -v confirm_db=$PGDATABASE -f $T/migrations/$N` applies; the
+`psql -X -v apply=true -v confirm_db=resolute_live -f $T/migrations/$N` applies; the
 rollback file takes the same two forms (then check with `phase=rolledback`).
 The migration refuses a database whose two functions or two checks differ from the
 live ones, one it was already applied to, and one bootstrapped from this

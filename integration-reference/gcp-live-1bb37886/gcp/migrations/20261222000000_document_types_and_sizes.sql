@@ -64,7 +64,8 @@ from (
    where n.nspname in ('public', 'auth') and c.conrelid <> 0
   union all
   select 'relation', c.oid::regclass::text,
-         concat_ws(',', c.relkind, pg_get_userbyid(c.relowner), c.relrowsecurity, c.relforcerowsecurity, c.relacl::text)
+         concat_ws(',', c.relkind, pg_get_userbyid(c.relowner), c.relrowsecurity, c.relforcerowsecurity, c.relacl::text, c.reloptions::text,
+                   case when c.relkind in ('v', 'm') then md5(pg_get_viewdef(c.oid)) end)
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname in ('public', 'auth') and c.relkind in ('r', 'p', 'v', 'm', 'S')
   union all

@@ -1347,6 +1347,10 @@ begin
   perform public.zt_expect_error($s$select * from public.document_begin_upload('ZT-3', 'commitment', 'x.doc', 'application/msword')$s$, '22023');
   perform public.zt_expect_error($s$select * from public.document_begin_upload('ZT-3', 'screener', 'x.png', 'image/png')$s$, '22023');
   perform public.zt_expect_error($s$select * from public.document_begin_upload('ZT-3', 'client', 'x.html', 'text/html')$s$, '22023');
+  -- plain text only where an order document may be one
+  foreach bad in array array['message', 'commitment', 'check'] loop
+    perform public.zt_expect_error(format('select * from public.document_begin_upload(%L, %L, %L, %L)', 'ZT-3', bad, 'x.txt', 'text/plain'), '22023');
+  end loop;
 end $$;
 \echo 'ok  D1 order documents: no direct writes; uploads only by role, own order and due stage; names, kinds and types validated'
 
@@ -1371,7 +1375,7 @@ begin
   perform set_config('request.jwt.claims', '{"sub":"a1a1a1a1-0000-4000-8000-000000000001"}', true);
   perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 10, %L, %L)', v_client, repeat('a', 64), 'application/msword'), '22023');
   perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 0, %L, %L)', v_client, repeat('a', 64), 'application/pdf'), '22023');
-  perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 26214401, %L, %L)', v_client, repeat('a', 64), 'application/pdf'), '22023');
+  perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 104857601, %L, %L)', v_client, repeat('a', 64), 'application/pdf'), '22023');
   perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 10, %L, %L)', v_client, 'not-a-checksum', 'application/pdf'), '22023');
   perform public.document_finish_upload(v_client, 1234, repeat('b', 64), 'application/pdf');
   perform public.zt_expect_error(format('select * from public.document_finish_upload(%L, 10, %L, %L)', v_client, repeat('a', 64), 'application/pdf'), '55000');
@@ -1957,6 +1961,7 @@ begin
   select out_id into v_failed from public.document_begin_upload('ZT-5', 'check', 'failed.png', 'image/png');
   perform public.document_fail_upload(v_failed);
   select out_id into v_doc from public.document_begin_upload('ZT-5', 'check', 'cheque-1042.png', 'image/png');
+  perform public.zt_expect_error(format('select public.document_finish_upload(%L, 26214401, %L, %L)', v_doc, repeat('c', 64), 'image/png'), '22023');   -- scans keep 25 MB
   perform public.document_finish_upload(v_doc, 2048, repeat('c', 64), 'image/png');
 
   -- refused reports
@@ -2584,6 +2589,7 @@ begin
   -- ZT Client A: its own order's thread
   perform set_config('request.jwt.claims', '{"sub":"a1a1a1a1-0000-4000-8000-000000000001"}', true);
   select out_id into d_client from public.document_begin_upload('ZT-4', 'message', 'deed.pdf', 'application/pdf');
+  perform public.zt_expect_error(format('select public.document_finish_upload(%L, 26214401, %L, %L)', d_client, repeat('e', 64), 'application/pdf'), '22023');   -- so do message attachments
   perform public.document_finish_upload(d_client, 10, repeat('e', 64), 'application/pdf');
   select out_id into d_spare from public.document_begin_upload('ZT-4', 'message', 'spare.pdf', 'application/pdf');
   perform public.document_finish_upload(d_spare, 10, repeat('f', 64), 'application/pdf');
