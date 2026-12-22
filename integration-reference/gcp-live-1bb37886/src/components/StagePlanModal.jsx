@@ -7,6 +7,7 @@ import {
 } from '../data/mockData'
 import { useOrders } from '../context/OrderContext'
 import { useProfiles } from '../lib/useProfiles'
+import { placeLine } from '../lib/counties'
 
 const ROLE_COLOR = '#2441E5'
 const Q = { card:'#ffffff', border:'#DDE3EC', text:'#12284C', muted:'#5C6E8C', faint:'#9AA8BF', bg:'#F3F5F8' }
@@ -106,7 +107,7 @@ export default function StagePlanModal({ order, user, onClose }) {
             </div>
             <div style={{ fontSize:18, fontWeight:700, color:Q.text }}>{displayClient(order, user)}</div>
             <div style={{ fontSize:12, color:Q.muted }}>
-              {order.type} · {order.county}, {order.state}
+              {[order.type, placeLine(order.county, order.state)].filter(Boolean).join(' · ')}
               {workloadWeight(order) > 1 && <span style={{ color:ROLE_COLOR, fontWeight:600 }}> · {workloadWeight(order)} searches</span>}
             </div>
           </div>

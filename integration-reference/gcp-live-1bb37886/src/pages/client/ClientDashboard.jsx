@@ -29,6 +29,8 @@ import { ROLE_COLOR } from '../../lib/ui'
 import OrdersTableView from '../../components/OrdersTableView'
 import { propertyOf } from '../../lib/ordersView'
 import { useContacts } from '../../lib/useContacts'
+import { placeLine } from '../../lib/counties'
+import CountyField from '../../components/CountyField'
 // GCP: the client's own company name comes from its registry row (no extra read elsewhere).
 const useCompanyDirectory = backendName === 'gcp' ? useClients : () => null
 import CompanySettings from './CompanySettings'
@@ -336,7 +338,7 @@ function OrderDetailPage() {
           <div>
             <div className="font-mono font-semibold text-sm" style={{ color:ROLE_COLOR }}>{order.id}</div>
             <div className="font-bold text-xl" style={{ color:'#12284C' }}>{order.type}</div>
-            <div className="text-xs" style={{ color:'#5C6E8C' }}>{order.county}, {order.state} · placed {order.created}</div>
+            <div className="text-xs" style={{ color:'#5C6E8C' }}>{[placeLine(order.county, order.state), `placed ${order.created}`].filter(Boolean).join(' · ')}</div>
           </div>
           <span className="text-xs font-semibold px-3 py-1.5 rounded-full" style={{ background:`${stage.color}1e`, color:stage.color }}>{stage.label}</span>
         </div>
@@ -533,25 +535,12 @@ const TURNAROUND = [
   { key:'rush',   label:'Rush — 24 hrs',     fee:50, desc:'Priority processing, next business day' },
 ]
 
-// County list per state, served from public/ (us-atlas, ~32 KB) and fetched once
-// on demand so it never weighs down the initial bundle. Module-level cache keeps
-// it across wizard remounts. Absent/failed load → the county field is a plain
-// text input (still works), so it degrades gracefully offline.
-let _countiesCache = null
 function PlaceOrderPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { createOrder, updateOrder } = useOrders()
   const [step, setStep] = useState(1)
   const [mode, setMode] = useState('single')   // 'single' wizard | 'bulk' spreadsheet import
-  const [counties, setCounties] = useState(_countiesCache)
-  useEffect(() => {
-    if (_countiesCache) return
-    fetch(`${import.meta.env.BASE_URL}us-counties.json`)
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) { _countiesCache = d; setCounties(d) } })
-      .catch(() => {})
-  }, [])
   const [createdId, setCreatedId] = useState(null)
   const [attachments, setAttachments] = useState([])   // BUG_004: staged reference docs
   const [busy, setBusy] = useState(false)
@@ -644,7 +633,7 @@ function PlaceOrderPage() {
       const placerWarn = !placedBy && backendName === 'gcp'
         ? 'The order was placed, but the person placing it could not be saved to your people directory.' : ''
       const order = await createOrder({
-        state: form.state, county: form.county, type,
+        state: form.state, county: form.county.trim(), type,
         priority: form.priority,
         clientFileNo: form.clientFileNo,
         // Attribute to the signed-in client so the order is trackable in My
@@ -793,16 +782,7 @@ function PlaceOrderPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>County *</label>
-                  <input value={form.county} onChange={e=>set('county',e.target.value)}
-                    list="county-options" disabled={!form.state}
-                    placeholder={form.state ? 'Start typing or pick a county…' : 'Select a state first'}
-                    className="input-field text-sm" required/>
-                  <datalist id="county-options">
-                    {(counties?.[form.state] || []).map(c => <option key={c} value={c} />)}
-                  </datalist>
-                  {form.state && counties?.[form.state] && (
-                    <div className="text-[11px] mt-1" style={{ color:'#9AA8BF' }}>{counties[form.state].length} counties · type to filter</div>
-                  )}
+                  <CountyField state={form.state} value={form.county} onChange={v => set('county', v)} required />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>Property Address</label>
@@ -1175,7 +1155,7 @@ function MessagesPage() {
             {active && (
               <div className="mb-3 pb-3" style={{ borderBottom:'1px solid #DDE3EC' }}>
                 <div className="font-mono text-xs font-semibold" style={{ color:ROLE_COLOR }}>{active.id}</div>
-                <div className="font-bold" style={{ color:'#12284C' }}>{active.type} · {active.county}, {active.state}</div>
+                <div className="font-bold" style={{ color:'#12284C' }}>{[active.type, placeLine(active.county, active.state)].filter(Boolean).join(' · ')}</div>
               </div>
             )}
             {active && (
@@ -1304,6 +1284,7 @@ const clientOrderColumns = [
   { header: 'Property', render: o => (
     <span title={propertyOf(o)} style={{ display:'inline-block', maxWidth:220, overflow:'hidden', textOverflow:'ellipsis', verticalAlign:'bottom' }}>{propertyOf(o)}</span>
   ) },
+  { header: 'County', render: o => placeLine(o.county, o.state) || '—' },
   { header: 'Total Price', render: o => (
     <span>
       <span style={{ fontWeight:600, color:'#12284C' }}>{money(invoiceAmount(o))}</span>

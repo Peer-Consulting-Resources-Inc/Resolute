@@ -3,7 +3,7 @@ import ClauseList from './ClauseList'
 import MortgageLienDrawer from './MortgageLienDrawer'
 import { requirementText, emptyLien, uid } from '../../../data/fulfillment'
 
-export default function RequirementsSection({ requirements, noneFlag, county, hasPayoff, onChange, onToggleNone }) {
+export default function RequirementsSection({ requirements, noneFlag, county, state, hasPayoff, onChange, onToggleNone }) {
   const [openId, setOpenId] = useState(null)
   const openItem = requirements.find(r => r.id === openId)
 
@@ -16,7 +16,7 @@ export default function RequirementsSection({ requirements, noneFlag, county, ha
   return (
     <>
       <ClauseList
-        items={requirements} onChange={onChange} resolveText={requirementText}
+        items={requirements} onChange={onChange} resolveText={r => requirementText(r, state)}
         noneFlag={noneFlag} onToggleNone={onToggleNone} noneLabel="No requirements"
         addOptions={addOptions} addLabel="Add Requirement"
         onOpenDrawer={item => setOpenId(item.id)} />

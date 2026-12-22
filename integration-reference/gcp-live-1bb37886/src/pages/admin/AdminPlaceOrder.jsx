@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useClients, clientLabelOf, createClient, COMPANY_MAX } from '../../lib/useClients'
 import { clientCreationAvailable } from '../../lib/backend'
 import { useContacts } from '../../lib/useContacts'
+import CountyField from '../../components/CountyField'
 import { US_STATES, stateName } from '../../data/mockData'
 import { PRODUCTS } from '../../data/products'
 import { ROLE_COLOR } from '../../lib/ui'
@@ -193,14 +194,14 @@ export default function AdminPlaceOrder() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <Label>State *</Label>
-            <select value={f.state} onChange={e => set('state', e.target.value)} className="input-field text-sm">
+            <select value={f.state} onChange={e => setF(s => ({ ...s, state: e.target.value, county: '' }))} className="input-field text-sm">
               <option value="">State…</option>
               {US_STATES.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}
             </select>
           </div>
           <div>
             <Label>County *</Label>
-            <input value={f.county} onChange={e => set('county', e.target.value)} placeholder="County" className="input-field text-sm" />
+            <CountyField state={f.state} value={f.county} onChange={v => set('county', v)} />
           </div>
           <div>
             <Label>Client file #<Opt>(optional)</Opt></Label>

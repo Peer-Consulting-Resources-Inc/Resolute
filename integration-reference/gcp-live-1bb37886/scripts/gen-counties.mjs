@@ -28,6 +28,12 @@ for (const g of j.objects.counties.geometries) {
   if (!code || !name) continue
   ;(out[code] = out[code] || []).push(name)
 }
+// The atlas gives bare names, so a city that shares its county's name would vanish
+// with the duplicates below, and it still has an Alaskan area abolished in 2019.
+const ADD = { AK: ['Chugach', 'Copper River'], MD: ['Baltimore City'], MO: ['St. Louis City'],
+  VA: ['Fairfax City', 'Franklin City', 'Richmond City', 'Roanoke City'] }
+for (const [code, names] of Object.entries(ADD)) out[code] = [...(out[code] || []), ...names]
+out.AK = out.AK.filter(n => n !== 'Valdez-Cordova')
 const sorted = {}
 for (const k of Object.keys(out).sort()) sorted[k] = [...new Set(out[k])].sort()
 fs.writeFileSync('public/us-counties.json', JSON.stringify(sorted))

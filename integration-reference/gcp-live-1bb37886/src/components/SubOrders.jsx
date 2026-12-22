@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { ChevronRight, ChevronDown } from 'lucide-react'
 import { lineItemsOf, lineSubId, stateName } from '../data/mockData'
 import { ROLE_COLOR } from '../lib/ui'
+import { countyLabel } from '../lib/counties'
 
 // The sub-orders (line items) of a GROUPED bulk order. The parent order moves
 // through the pipeline as one unit; each sub-order is an individually identified
@@ -29,6 +30,7 @@ export default function SubOrders({ order }) {
         const n = p.n || i + 1
         const id = lineSubId(order.id, n)
         const addr = [p.address, p.city, stateName(p.state) || p.state, p.zip].filter(Boolean).join(', ')
+        const county = countyLabel(p.county, p.state || order.state)
         const isOpen = open === i
         return (
           <div key={i} className="rounded-lg overflow-hidden" style={{ background: '#fff', border: '1px solid rgba(18,40,76,0.08)' }}>
@@ -45,7 +47,7 @@ export default function SubOrders({ order }) {
                 </div>
                 <div className="font-medium" style={{ color: '#12284C' }}>{addr || '—'}</div>
                 <div className="text-xs" style={{ color: '#5C6E8C' }}>
-                  {[p.county && `${p.county} County`, p.parcelId && `APN ${p.parcelId}`].filter(Boolean).join(' · ') || '—'}
+                  {[county, p.parcelId && `APN ${p.parcelId}`].filter(Boolean).join(' · ') || '—'}
                 </div>
               </div>
             </button>
@@ -55,7 +57,7 @@ export default function SubOrders({ order }) {
                 <Field k="Search type" v={p.searchType} />
                 <Field k="Property type" v={p.propertyType} />
                 <Field k="Address" v={addr} />
-                <Field k="County" v={p.county && `${p.county} County`} />
+                <Field k="County" v={county} />
                 <Field k="Parcel / APN" v={p.parcelId} />
                 <Field k="Buyer" v={p.buyer} />
                 <Field k="Borrower" v={p.borrower} />

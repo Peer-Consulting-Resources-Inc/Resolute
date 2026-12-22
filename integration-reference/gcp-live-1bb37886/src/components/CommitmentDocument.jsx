@@ -3,7 +3,7 @@ import { X, Printer, Download, FileText } from 'lucide-react'
 import { useFulfillmentStore } from '../context/FulfillmentContext'
 import { downloadCommitmentPdf } from '../lib/commitmentPdf'
 import {
-  requirementText, exceptionText, fmtDate, fmtDateTime, titleVestingAuto, recInfo,
+  requirementText, exceptionText, fmtDate, fmtDateTime, vestingText, recInfo,
   documentClauses, deedHasContent, judgmentHasContent,
 } from '../data/fulfillment'
 
@@ -56,7 +56,7 @@ function lines(arr) {
 // Build the full standalone HTML document (used for preview iframe, print, and .doc).
 export function buildCommitmentHtml(order, f) {
   const m = f.meta || {}
-  const vest = f.titleVesting?.isAuto ? titleVestingAuto(f.deeds?.[0] || {}, m.county) : (f.titleVesting?.text || '')
+  const vest = vestingText(f)
   const tax = f.tax || {}
   const hasTax = Object.values(tax).some(v => v && String(v).trim())
   const genAt = fmtDateTime(new Date().toISOString())
@@ -99,7 +99,7 @@ export function buildCommitmentHtml(order, f) {
     <div class="row"><span class="k">Client Order No.</span><span class="v">${val(m.clientOrderNo || order.id)}</span></div>
     <div class="row"><span class="k">Product Type</span><span class="v">${val(m.productType || order.type)}</span></div>
     <div class="row"><span class="k">Property Address</span><span class="v">${val(m.address)}</span></div>
-    <div class="row"><span class="k">State &amp; County</span><span class="v">${val((m.county || '') + ', ' + (m.state || ''))}</span></div>
+    <div class="row"><span class="k">State &amp; County</span><span class="v">${val([m.county, m.state].filter(Boolean).join(', '))}</span></div>
     <div class="row"><span class="k">Search Date</span><span class="v">${m.searchDate ? fmtDate(m.searchDate) : '<span class=ph>—</span>'}</span></div>
     <div class="row"><span class="k">Effective Date</span><span class="v">${f.searchEffectiveAt ? esc(fmtDateTime(f.searchEffectiveAt)) : '<span class=ph>—</span>'}</span></div>
     <div class="row"><span class="k">Record Owner</span><span class="v">${val(m.recordOwner)}</span></div>
@@ -127,7 +127,7 @@ export function buildCommitmentHtml(order, f) {
     <div class="row"><span class="k">2nd Half</span><span class="v">${val(tax.secondHalfAmount)}</span></div></div>` : ''}
 
   <h2>Schedule B-I — Requirements</h2>
-  ${listBlock(f.requirements, requirementText)}
+  ${listBlock(f.requirements, r => requirementText(r, m.state))}
 
   <h2>Schedule B-II — Exceptions</h2>
   ${listBlock(f.exceptions, exceptionText)}

@@ -3,6 +3,8 @@
 // Mock persistence only (no backend). Shapes follow the build spec §2.7.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { countyLabel, placeLine } from '../lib/counties'
+
 export const uid = () => Math.random().toString(36).slice(2, 9)
 
 // ── Date helpers ───────────────────────────────────────────────────────────
@@ -88,13 +90,13 @@ export const deedLabel = (i) => (i === 0 ? 'Vesting' : `#${i + 1}`)
 
 // ── Clause generators ──────────────────────────────────────────────────────
 // Mortgage clause — fixed language (§2.9), only bracketed values vary.
-export function mortgageClause(lien = {}) {
+export function mortgageClause(lien = {}, state) {
   let s =
     `A mortgage by ${v(lien.mortgagor, 'mortgagor')} to ${v(lien.lender, 'lender')} ` +
     `dated ${vd(lien.dateOfMortgage, 'date of mortgage')} in the original principal amount of ` +
     `${va(lien.amount, 'amount')} and recorded on ${vd(lien.dateRecorded, 'date recorded')} ` +
     `in Book ${v(lien.book, 'book')}, Page ${v(lien.page, 'page')} in the official records of ` +
-    `${v(lien.county, 'county')} County Register of Deeds, to be paid with proceeds of loan and released.`
+    `${countyLabel(lien.county, state) || `${tok('county')} County`} Register of Deeds, to be paid with proceeds of loan and released.`
   const asg = (lien.assignments || []).filter(a => a.assignor || a.assignee)
   const sub = (lien.subordinations || []).filter(a => a.text && a.text.trim())
   asg.forEach(a => { s += ` ${assignmentSentence(a)}` })
@@ -134,17 +136,18 @@ export const surveyClause = (s = {}) => {
 }
 
 // Title Vesting auto-text from the Vesting deed (§2.4 item 4).
-export function titleVestingAuto(deed = {}, county = '') {
+export function titleVestingAuto(deed = {}, county = '', state) {
   if (!deed.grantee && !deed.book && !deed.dateOfDeed) return ''
   return `${v(deed.grantee, 'owner')}, heirs and assigns forever by deed dated ` +
-    `${vd(deed.dateOfDeed, 'date')} and recorded with ${county || tok('county')} County Register of Deeds on ` +
+    `${vd(deed.dateOfDeed, 'date')} and recorded with ${countyLabel(county, state) || `${tok('county')} County`} Register of Deeds on ` +
     `${vd(deed.recordedDate, 'recorded date')} in Book ${v(deed.book, 'book')}, Page ${v(deed.page, 'page')}.`
 }
 
-// Resolve the display/stored text for a requirement or exception row.
-export function requirementText(req) {
+// Resolve the display/stored text for a requirement or exception row. `state` is
+// the order's: how a county is written depends on it.
+export function requirementText(req, state) {
   if (req.overridden) return req.overrideText
-  if (req.kind === 'mortgage') return mortgageClause(req.lien)
+  if (req.kind === 'mortgage') return mortgageClause(req.lien, state)
   return req.text || ''
 }
 export function exceptionText(ex) {
@@ -178,6 +181,9 @@ export function exceptionText(ex) {
 const TOKEN_RE = () => /‹[^›]*›/g
 const BLANK = '__________'
 export const stripTokens = (s) => String(s ?? '').replace(TOKEN_RE(), BLANK)
+// The vesting sentence as the document prints it.
+export const vestingText = (f) => (f?.titleVesting?.isAuto
+  ? stripTokens(titleVestingAuto(f.deeds?.[0] || {}, f.meta?.county, f.meta?.state)) : (f?.titleVesting?.text || ''))
 export const hasToken = (s) => /‹[^›]*›/.test(String(s ?? ''))
 
 const any = (...vals) => vals.some(x => x != null && String(x).trim() !== '')
@@ -215,7 +221,7 @@ export const judgmentHasContent = (j = {}) =>
 // Clauses the document will print with a ruled blank in them, so the typer can
 // be told before the client is.
 export const unfilledClauses = (f) => [
-  ...(f?.requirements || []).map(it => ({ it, resolve: requirementText, part: 'Requirement' })),
+  ...(f?.requirements || []).map(it => ({ it, resolve: (r) => requirementText(r, f?.meta?.state), part: 'Requirement' })),
   ...(f?.exceptions   || []).map(it => ({ it, resolve: exceptionText,   part: 'Exception' })),
 ].filter(({ it, resolve }) => clauseHasContent(it) && hasToken(resolve(it)))
 
@@ -249,20 +255,26 @@ function defaultExceptions() {
   ]
 }
 
+// The address shown until one is typed.
+const parcelIn = (county, state) => {
+  const place = placeLine(countyLabel(county, state), state)
+  return place && `Parcel in ${place}`
+}
+
 // ── Top-level fulfillment factory ────────────────────────────────────────────
 export function makeDefaultFulfillment(order = {}) {
-  const county = order.county || 'Greenville'
+  const county = order.county || ''
   const buyer  = 'the Proposed Insured'
   const seller = 'the Seller of record'
   return {
     meta: {
-      address:       order.address || `Parcel in ${county} County, ${order.state || 'SC'}`,
+      address:       order.address || parcelIn(county, order.state),
       purpose:       'Purchase / New Loan',
       buyer, seller,
       parcelId:      '',
       underwriter:   'Old Republic National Title',
       county,
-      state:         order.state || 'SC',
+      state:         order.state || '',
       clientOrderNo: order.id || '',
       productType:   order.type || '',
       recordOwner:   '',
@@ -328,14 +340,34 @@ export function hydrateFulfillment(order = {}, stored) {
     const plain = (x) => x && typeof x === 'object' && !Array.isArray(x)
     if (plain(d) && plain(s)) out[k] = { ...d, ...s }
   }
-  return out
+  return withoutInventedPlace(order, out)
+}
+
+// An order without a county or state used to be given 'Greenville' and 'SC', and
+// drafts were saved with them. Where the order still has none, neither does its
+// draft: a county nobody entered must not reach the client's document.
+function withoutInventedPlace(order, f) {
+  if (order.county && order.state) return f
+  const county = (c) => (!order.county && c === 'Greenville' ? '' : c)
+  const m = f.meta
+  const invented = `Parcel in ${order.county || 'Greenville'} County, ${order.state || 'SC'}`
+  return {
+    ...f,
+    meta: {
+      ...m, county: county(m.county), state: !order.state && m.state === 'SC' ? '' : m.state,
+      address: m.address === invented ? parcelIn(order.county, order.state) : m.address,
+    },
+    requirements: Array.isArray(f.requirements)
+      ? f.requirements.map(r => (r?.lien && county(r.lien.county) !== r.lien.county ? { ...r, lien: { ...r.lien, county: '' } } : r))
+      : f.requirements,
+  }
 }
 
 // ── Completeness — 8 required sections (§2.3 "N of 8") ───────────────────────
 export function completeness(f) {
   if (!f) return { items: [], done: 0, total: 8 }
   const vest = f.deeds?.[0] || {}
-  const vestText = f.titleVesting?.isAuto ? titleVestingAuto(vest, f.meta?.county) : f.titleVesting?.text
+  const vestText = f.titleVesting?.isAuto ? titleVestingAuto(vest, f.meta?.county, f.meta?.state) : f.titleVesting?.text
   const items = [
     { key: 'parcels',     label: 'Parcel IDs',            done: (f.parcels || []).some(p => p.value.trim()) },
     { key: 'effective',   label: 'Search Effective Date', done: !!f.searchEffectiveAt },

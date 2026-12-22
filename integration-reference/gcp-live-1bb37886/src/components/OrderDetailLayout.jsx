@@ -4,12 +4,13 @@ import { motion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { displayClient } from '../data/mockData'
 import { useOrderActivity } from '../context/OrderContext'
+import { countyLabel, placeLine } from '../lib/counties'
 
 // Subtitle from whatever the order actually has. Email-ingested orders often
 // arrive without county/state, and naively interpolating them renders a stray
 // "Full Search · ," — so drop the empty parts instead.
 export const orderSubtitle = (order) => {
-  const place = [order.county && `${order.county} County`, order.state].filter(Boolean).join(', ')
+  const place = placeLine(countyLabel(order.county, order.state), order.state)
   return [order.type, place, order.eta && `ETA ${order.eta}`].filter(Boolean).join(' · ')
 }
 

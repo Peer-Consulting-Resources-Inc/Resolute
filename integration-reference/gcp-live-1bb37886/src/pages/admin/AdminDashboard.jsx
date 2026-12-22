@@ -23,6 +23,7 @@ import {
 } from '../../lib/backend'
 import { useProfiles, useProfilesStatus, refreshProfiles } from '../../lib/useProfiles'
 import { monthlyVolume } from '../../lib/deskStats'
+import { placeLine } from '../../lib/counties'
 // GCP: every figure and chart is computed from the rows the API returned; the
 // sample chart, the fixed date and the fabricated status pill are demo-only.
 const GCP = backendName === 'gcp'
@@ -1106,7 +1107,7 @@ function OrdersPipeline({ pageSize = 6, scrollable = false }) {
   const statesAvail   = [...new Set(orders.filter(inRegion).map(o => stateCode(o.state)))].sort()
   const countiesAvail = [...new Set(orders
     .filter(o => inRegion(o) && (stateF === 'all' || stateCode(o.state) === stateCode(stateF)))
-    .map(o => o.county))].sort()
+    .map(o => o.county).filter(Boolean))].sort()
   const pickRegion = (v) => { setRegion(v); setStateF('all'); setCountyF('all') }
   const pickState  = (v) => { setStateF(v); setCountyF('all') }
   const resetGeo   = () => { setRegion('all'); setStateF('all'); setCountyF('all') }
@@ -1127,6 +1128,7 @@ function OrdersPipeline({ pageSize = 6, scrollable = false }) {
       || (o.clientFileNo || '').toLowerCase().includes(q)
       || (o.type || '').toLowerCase().includes(q)
       || propertyOf(o).toLowerCase().includes(q)
+      || placeLine(o.county, o.state).toLowerCase().includes(q)
     const matchTab    = activeTab === 'all' || tabOf(o) === activeTab
     const matchRegion = region === 'all'  || regionOf(o.state) === region
     const matchState  = stateF === 'all'  || stateCode(o.state) === stateCode(stateF)
@@ -1251,10 +1253,10 @@ function OrdersPipeline({ pageSize = 6, scrollable = false }) {
             The cap never drops below 560px but grows on tall screens so a
             20-row page fits without an inner scroll. */}
         <div style={{ overflowX:'auto', ...(scrollable ? { maxHeight:'max(560px, calc(100vh - 410px))', overflowY:'auto' } : {}) }}>
-        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:density.bodySize, lineHeight:density.lineHeight, minWidth:990 }}>
+        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:density.bodySize, lineHeight:density.lineHeight, minWidth:1090 }}>
           <thead>
             <tr style={{ background:'#F9FBFD', borderBottom:`1px solid ${Q.border}` }}>
-              {['Order','Status','Customer','Customer File','Product','Property','Total Price','Ordered On','Due By','Assignee',''].map(h => (
+              {['Order','Status','Customer','Customer File','Product','Property','County','Total Price','Ordered On','Due By','Assignee',''].map(h => (
                 <th key={h} style={{
                   padding:CELL_PAD, textAlign:'left', fontSize:density.headSize,
                   fontWeight:600, textTransform:'uppercase', letterSpacing:'0.05em',
@@ -1295,6 +1297,7 @@ function OrdersPipeline({ pageSize = 6, scrollable = false }) {
                   <td style={{ padding:CELL_PAD, fontFamily:'monospace', fontSize:11.5, color:Q.muted, whiteSpace:'nowrap' }}>{o.clientFileNo || '—'}</td>
                   <td style={{ padding:CELL_PAD, color:Q.muted, whiteSpace:'nowrap', fontSize:12 }}>{o.type}</td>
                   <td style={{ padding:CELL_PAD, color:Q.muted, fontSize:12, maxWidth:220, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }} title={propertyOf(o)}>{propertyOf(o)}</td>
+                  <td style={{ padding:CELL_PAD, color:Q.muted, whiteSpace:'nowrap', fontSize:12 }}>{placeLine(o.county, o.state) || '—'}</td>
                   {/* Total Price — the order's amount (catalogue estimate until the
                       Typer stamps the final invoice), with the payment status beneath
                       so money lives in its own column, never mixed into Status. */}
@@ -1964,7 +1967,7 @@ function AdminReports() {
   const statesAvail   = [...new Set(orders.filter(inRegion).map(o => stateCode(o.state)))].sort()
   const countiesAvail = [...new Set(orders
     .filter(o => inRegion(o) && (stateF === 'all' || stateCode(o.state) === stateCode(stateF)))
-    .map(o => o.county))].sort()
+    .map(o => o.county).filter(Boolean))].sort()
   const pickRegion = (v) => { setRegion(v); setStateF('all'); setCountyF('all') }
   const pickState  = (v) => { setStateF(v); setCountyF('all') }
   const resetGeo   = () => { setRegion('all'); setStateF('all'); setCountyF('all') }
@@ -2071,7 +2074,7 @@ function AdminReports() {
           )}
           {rows.map(([label, count]) => (
             <div key={label} style={{ display:'flex', alignItems:'center', gap:12 }}>
-              <div style={{ width:140, fontSize:13, color:Q.muted, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{label}</div>
+              <div style={{ width:140, fontSize:13, color:Q.muted, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{dim === 'county' ? label.replace(/^(null|undefined)?, /, 'No county, ') : label}</div>
               <div style={{ flex:1, height:22, background:Q.bg, borderRadius:6, overflow:'hidden' }}>
                 <motion.div initial={{ width:0 }} animate={{ width:`${(count/max)*100}%` }}
                   transition={{ duration:0.6 }}

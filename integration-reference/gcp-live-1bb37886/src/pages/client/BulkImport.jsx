@@ -52,7 +52,7 @@ const HEADER_MAP = {
 
 // Validity per row: Search Type must be present, State must resolve to a
 // 2-letter code, County must be present.
-const rowErrors = (r) => {
+export const rowErrors = (r) => {
   const errs = []
   if (!String(r.searchType || '').trim()) errs.push('searchType')
   // Must resolve to a REAL state (stateCode passes unknown input through, so

@@ -9,7 +9,7 @@
 // pdfmake + its font pack is ~2 MB, so it is imported dynamically: the cost is
 // paid only when someone actually generates a commitment.
 import {
-  requirementText, exceptionText, fmtDate, fmtDateTime, titleVestingAuto, recInfo,
+  requirementText, exceptionText, fmtDate, fmtDateTime, vestingText, recInfo,
   documentClauses, deedHasContent, judgmentHasContent,
 } from '../data/fulfillment'
 
@@ -97,9 +97,7 @@ const bullets = (arr) => {
 // time); the document still renders without it, falling back to a wordmark.
 export function commitmentDocDefinition(order, f, logo) {
   const m = f.meta || {}
-  const vest = f.titleVesting?.isAuto
-    ? titleVestingAuto(f.deeds?.[0] || {}, m.county)
-    : (f.titleVesting?.text || '')
+  const vest = vestingText(f)
   const tax = f.tax || {}
   const hasTax = Object.values(tax).some(x => x && String(x).trim())
   const genAt = fmtDateTime(new Date().toISOString())
@@ -178,7 +176,7 @@ export function commitmentDocDefinition(order, f, logo) {
   }
 
   content.push(
-    heading('Schedule B-I — Requirements'), clauses(f.requirements, requirementText),
+    heading('Schedule B-I — Requirements'), clauses(f.requirements, r => requirementText(r, m.state)),
     heading('Schedule B-II — Exceptions'),   clauses(f.exceptions, exceptionText),
   )
 

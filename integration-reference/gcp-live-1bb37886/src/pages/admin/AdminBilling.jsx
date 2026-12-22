@@ -4,6 +4,7 @@ import { useOrders } from '../../context/OrderContext'
 import { useAuth } from '../../context/AuthContext'
 import { VENDORS } from '../../data/mockData'
 import { useClients, clientNameOf } from '../../lib/useClients'
+import { placeLine } from '../../lib/counties'
 import { isSupabaseConfigured, savePayoutLedger, openDocument, serverPayments, billingTermsAvailable, vendorPayoutsAvailable, backendName,
   verifyStatementPayment, setOrderPayout, markPayoutPaid, markSubscriptionPaid } from '../../lib/backend'
 import {
@@ -624,7 +625,7 @@ function FeeEntryRow({ order, vendors, onSave }) {
       <div className="flex-1 min-w-[180px]">
         <span className="font-medium text-sm" style={{ color: Q.text }}>{order.id}</span>
         <span className="text-xs ml-2" style={{ color: Q.muted }}>
-          {order.type} · {order.county}, {order.state} · {order.workflow?.searchAssignment === 'both' ? 'Both' : 'ABS'}
+          {[order.type, placeLine(order.county, order.state)].filter(Boolean).join(' · ')} · {order.workflow?.searchAssignment === 'both' ? 'Both' : 'ABS'}
         </span>
       </div>
       <select value={vendor} onChange={e => setVendor(e.target.value)}

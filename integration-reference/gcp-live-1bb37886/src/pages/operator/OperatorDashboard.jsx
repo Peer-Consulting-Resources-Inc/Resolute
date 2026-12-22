@@ -18,6 +18,7 @@ import { ROLE_COLOR } from '../../lib/ui'
 import { emailDeliveryOffered } from '../../lib/backend'
 import { useProfiles } from '../../lib/useProfiles'
 import { worksOnDesk } from '../../lib/workspace'
+import { placeLine } from '../../lib/counties'
 
 const NAV = [
   { path: '/user',          label: 'Dashboard', icon: LayoutDashboard },
@@ -366,7 +367,7 @@ function OperatorHome() {
                     {o.priority === 'rush' && <span className="text-xs font-semibold px-2 py-0.5 rounded-md" style={{ background: 'rgba(220,80,60,0.18)', color: '#dc2626' }}>RUSH</span>}
                   </div>
                   <div className="font-medium text-sm mt-0.5 truncate" style={{ color: '#12284C' }}>{displayClient(o, user)}</div>
-                  <div className="text-xs" style={{ color: '#5C6E8C' }}>{o.type} · {o.state}, {o.county}{isAdmin && <> · Assigned to <OwnerName id={o.assignedUserId} /></>}</div>
+                  <div className="text-xs" style={{ color: '#5C6E8C' }}>{[o.type, placeLine(o.state, o.county)].filter(Boolean).join(' · ')}{isAdmin && <> · Assigned to <OwnerName id={o.assignedUserId} /></>}</div>
                 </div>
                 <div className="text-right flex-shrink-0">
                   <span className="text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: `${s.color}22`, color: s.color }}>{s.label}</span>
@@ -394,7 +395,7 @@ function OperatorHome() {
                   <div className="flex-1 min-w-0">
                     <span className="font-mono font-semibold text-sm" style={{ color: ROLE_COLOR }}>{o.id}</span>
                     <div className="font-medium text-sm mt-0.5 truncate" style={{ color: '#12284C' }}>{displayClient(o, user)}</div>
-                    <div className="text-xs" style={{ color: '#5C6E8C' }}>{o.type} · {o.state}, {o.county}</div>
+                    <div className="text-xs" style={{ color: '#5C6E8C' }}>{[o.type, placeLine(o.state, o.county)].filter(Boolean).join(' · ')}</div>
                   </div>
                   <div className="text-right flex-shrink-0">
                     <span className="text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: 'rgba(18,40,76,0.08)', color: '#5C6E8C' }}>
@@ -425,6 +426,7 @@ function CompletedList() {
             <CheckCircle className="w-4 h-4 flex-shrink-0" style={{ color: '#15803d' }} />
             <span className="font-mono text-xs" style={{ color: '#3D5171' }}>{o.id}</span>
             <span className="text-xs flex-1 truncate" style={{ color: '#3D5171' }}>{displayClient(o, user)}</span>
+            <span className="text-xs" style={{ color: '#5C6E8C' }}>{placeLine(o.county, o.state)}</span>
             <span className="text-xs" style={{ color: '#5C6E8C' }}>{o.completed || o.eta}</span>
           </div>
         ))}

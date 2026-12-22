@@ -18,7 +18,7 @@ export function SearchInformation({ meta, onChange }) {
       </Pair>
       <div><Label>Property Address</Label><TextInput value={meta.address} onChange={f('address')} /></div>
       <Pair>
-        <div><Label>State &amp; County</Label><TextInput value={`${meta.county}, ${meta.state}`} onChange={() => {}} disabled className="opacity-70" /></div>
+        <div><Label>State &amp; County</Label><TextInput value={[meta.county, meta.state].filter(Boolean).join(', ')} onChange={() => {}} disabled className="opacity-70" /></div>
         <div><Label>Search Date</Label><DateInput value={meta.searchDate} onChange={f('searchDate')} /></div>
       </Pair>
       <div><Label hint="Effective Date is captured in its own section below">Record Owner</Label><TextInput value={meta.recordOwner} onChange={f('recordOwner')} placeholder="Current record owner" /></div>

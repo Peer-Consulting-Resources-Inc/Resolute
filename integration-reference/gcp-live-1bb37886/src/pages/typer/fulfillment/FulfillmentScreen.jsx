@@ -9,6 +9,7 @@ import { useOrders } from '../../../context/OrderContext'
 import { useAuth } from '../../../context/AuthContext'
 import { useFulfillmentStore } from '../../../context/FulfillmentContext'
 import { displayClient, clientByName, hasStagePlan } from '../../../data/mockData'
+import { countyLabel, placeLine } from '../../../lib/counties'
 import {
   completeness, titleVestingAuto, fmtDateTime, uid, unfilledClauses,
 } from '../../../data/fulfillment'
@@ -212,7 +213,7 @@ function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate 
         <Section n={14} title="Commitment Requirements" done={comp.items[7].done} id="requirements"
           instruction="Schedule B-I. Edit, reorder, or remove. Mortgage payoffs use the Mortgage Lien drawer.">
           <RequirementsSection
-            requirements={f.requirements} noneFlag={f.requirementsNone} county={f.meta.county} hasPayoff={false}
+            requirements={f.requirements} noneFlag={f.requirementsNone} county={f.meta.county} state={f.meta.state} hasPayoff={false}
             onChange={requirements => set(d => ({ ...d, requirements }))}
             onToggleNone={v => set(d => ({ ...d, requirementsNone: v }))} />
         </Section>
@@ -425,7 +426,7 @@ function Parcels({ parcels, set }) {
 
 // ── Section 4: Title Vesting (auto from Vesting deed, overridable) ────────────
 function TitleVesting({ f, set }) {
-  const auto = useMemo(() => titleVestingAuto(f.deeds[0], f.meta.county), [f.deeds, f.meta.county])
+  const auto = useMemo(() => titleVestingAuto(f.deeds[0], f.meta.county, f.meta.state), [f.deeds, f.meta.county, f.meta.state])
   const isAuto = f.titleVesting.isAuto
   const value = isAuto ? auto : f.titleVesting.text
   return (
@@ -695,7 +696,7 @@ function ContextRail({ order, f, user }) {
         <AttachedDocs workflow={order.workflow} />
         <RailCard icon={MapPin} title="Full Address">
           <div className="text-[13px] font-medium leading-snug" style={{ color: T.text }}>{f.meta.address}</div>
-          <div className="text-[12px] mt-0.5" style={{ color: T.faint }}>{order.county} County, {order.state}</div>
+          <div className="text-[12px] mt-0.5" style={{ color: T.faint }}>{placeLine(countyLabel(order.county, order.state), order.state)}</div>
           <Divider />
           <KV k="Purpose" v={f.meta.purpose} />
           <KV k="Buyer" v={f.meta.buyer} />
@@ -818,7 +819,7 @@ function OverviewTab({ order, f, user }) {
 
       <Card title="Property">
         <Row k="Address" v={intake.propertyAddress || m.address} />
-        <Row k="State / County" v={`${m.county || order.county || ''}, ${m.state || order.state || ''}`} />
+        <Row k="State / County" v={placeLine(m.county || order.county, m.state || order.state)} />
         <Row k="Parcel / APN" v={intake.parcelNumberAPN || m.parcelId} mono />
         <Row k="Purpose" v={m.purpose} />
       </Card>
