@@ -4,7 +4,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import {
-  OrderInputError, validateCreate, validatePatch, assertProductionChanges, assignedIds, canonical,
+  OrderInputError, validateCreate, validatePatch, assertProductionChanges, assignedIds, canonical, assertInvoiceLines,
 } from '../src/orderRules.js'
 
 const err = (fn, status, re) => assert.throws(fn, (e) => e instanceof OrderInputError && e.status === status && (!re || re.test(e.message)))
@@ -89,6 +89,27 @@ test('a production user may move the pipeline, never re-price, re-date or re-pla
   const { invoiceAmount, ...noPrice } = current.workflow
   err(() => assertProductionChanges({ workflow: noPrice }, current), 403, /invoiceAmount/)
   assert.equal(invoiceAmount, 125)
+})
+
+test('invoice lines: written by the typer with the total, when typing is completed; their shape is checked for everyone', () => {
+  const lines = [{ kind: 'service', label: 'Full Search', units: 1, costPerUnit: 125, amount: 125 },
+    { kind: 'cost', label: 'Courier – Doña Ana', units: 3, costPerUnit: 12.5, amount: 37.5 }, { kind: 'discount', label: 'Discount', units: 1, costPerUnit: -10, amount: -10 }]
+  const typing = { completedDates: { screener: 'x' }, workflow: { invoiceAmount: 125 } }
+  const done = { completedDates: { ...typing.completedDates, typer: '2026-12-22' } }
+  assertProductionChanges({ ...done, workflow: { invoiceAmount: 152.5, invoiceLines: lines } }, typing)
+  err(() => assertProductionChanges({ completedDates: typing.completedDates, workflow: { invoiceAmount: 125, invoiceLines: lines } }, typing), 403, /workflow.invoiceLines/)
+  const billed = { completedDates: done.completedDates, workflow: { invoiceAmount: 152.5, invoiceLines: lines } }
+  err(() => assertProductionChanges({ workflow: { invoiceAmount: 152.5 } }, billed), 403, /workflow.invoiceLines/)
+  // Shape: only a changed value is looked at.
+  assertInvoiceLines({ workflow: { invoiceLines: lines } }, typing)
+  for (const ok of [{ status: 'typing' }, { workflow: {} }, { workflow: { invoiceLines: null } }, { workflow: { invoiceLines: [] } }]) assertInvoiceLines(ok, typing)
+  assertInvoiceLines({ workflow: { invoiceLines: 'as stored' } }, { workflow: { invoiceLines: 'as stored' } })
+  const line = lines[1]
+  for (const wrong of ['x', {}, [null], [{ ...line, extra: 1 }], [{ ...line, kind: 'fee' }], [{ ...line, label: ' ' }], [{ ...line, label: 'a\nb' }],
+    [{ ...line, label: 'x'.repeat(121) }], [{ ...line, amount: '37.50' }], [{ ...line, units: NaN }], [{ ...line, costPerUnit: 1000001 }], Array(51).fill(line)]) {
+    err(() => assertInvoiceLines({ workflow: { invoiceLines: wrong } }, typing), 400)
+  }
+  assertInvoiceLines({ workflow: { invoiceLines: [{ ...line, label: '\u{1F4C4}'.repeat(120) }] } }, typing)
 })
 
 test('admin assignments name the owner and every new stage-plan slot', () => {

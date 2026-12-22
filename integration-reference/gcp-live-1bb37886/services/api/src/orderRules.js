@@ -194,12 +194,12 @@ const PRODUCTION_FIELDS = new Set(['status', 'assignedTo', 'assignedUserId', 'pr
 // Workflow keys owned by Admin / billing / the client. A production user's
 // write must leave each exactly as stored -- except the stage-owned ones below.
 export const ADMIN_WORKFLOW_KEYS = ['stagePlan', 'singleSeating', 'intake', 'confirmed', 'confirmedAt', 'confirmedBy',
-  'invoiceAmount', 'invoicedAt', 'invoiceVisibleToClient', 'payment', 'abstractorFee', 'onHold', 'holdReason', 'holdBy',
+  'invoiceAmount', 'invoiceLines', 'invoicedAt', 'invoiceVisibleToClient', 'payment', 'abstractorFee', 'onHold', 'holdReason', 'holdBy',
   'holdAt', 'clarificationNote', 'cancelRequested', 'clientDocs']
 // Set by production as part of completing a stage, in that same write only: the
-// typer finalises the invoice total (FulfillmentScreen), delivery decides
+// typer finalises the invoice total and its lines (FulfillmentScreen), delivery decides
 // whether the client sees the invoice (the Production Desk's delivery step).
-const STAGE_OWNED = { invoiceAmount: 'typer', invoicedAt: 'typer', invoiceVisibleToClient: 'delivery' }
+const STAGE_OWNED = { invoiceAmount: 'typer', invoiceLines: 'typer', invoicedAt: 'typer', invoiceVisibleToClient: 'delivery' }
 
 // `current` is the stored order in app shape. Throws 403 naming the first field
 // a production user tried to change but may not.
@@ -240,6 +240,34 @@ export function assertChargesUnchanged(changes, current) {
   if (!own(changes, 'workflow')) return
   if (!same(feesOf(changes.workflow), feesOf((current || {}).workflow))) {
     throw denied('additional fees are raised and decided through the fee endpoints, not by editing the order')
+  }
+}
+
+// The lines behind workflow.invoiceAmount, as the client's invoice prints them.
+// They explain the stamped total and never replace it (orders_guard_amounts still
+// checks that), so only their shape is checked, whoever saves. A stored value
+// left as it is, or an order without lines, is never questioned.
+const INVOICE_LINE_KINDS = ['service', 'cost', 'discount']
+export const MAX_INVOICE_LINES = 50, MAX_INVOICE_LABEL = 120
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+export function assertInvoiceLines(changes, current) {
+  if (!own(changes, 'workflow') || !own(changes.workflow, 'invoiceLines')) return
+  const lines = changes.workflow.invoiceLines
+  if (lines === null || same(lines, ((current || {}).workflow || {}).invoiceLines)) return
+  if (!Array.isArray(lines) || lines.length > MAX_INVOICE_LINES) throw bad(`workflow.invoiceLines must be a list of at most ${MAX_INVOICE_LINES}`)
+  const money = (v, name) => { if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1000000) throw bad(`invoice line ${name} must be a number up to 1000000`) }
+  for (const line of lines) {
+    if (!isObj(line) || Object.keys(line).some((k) => !['kind', 'label', 'units', 'costPerUnit', 'amount'].includes(k))) {
+      throw bad('invoice lines are { kind, label, units, costPerUnit, amount }')
+    }
+    oneOf(line.kind, 'invoice line kind', INVOICE_LINE_KINDS)
+    if (typeof line.label !== 'string' || !line.label.trim() || Array.from(line.label).length > MAX_INVOICE_LABEL || CONTROL.test(line.label)) {
+      throw bad(`invoice line label must be one line of at most ${MAX_INVOICE_LABEL} characters`)
+    }
+    money(line.units, 'units')
+    money(line.costPerUnit, 'costPerUnit')
+    money(line.amount, 'amount')
   }
 }
 

@@ -22,7 +22,7 @@ import {
 import { callerAuthority } from '../repositories/profiles.js'
 import {
   OrderInputError, validateCreate, validatePatch, assertProductionChanges, assertDeliveryMethod, assertPaymentUnchanged,
-  assertChargesUnchanged, assignedIds, UPDATE_COLUMNS,
+  assertChargesUnchanged, assertInvoiceLines, assignedIds, UPDATE_COLUMNS,
 } from '../orderRules.js'
 import { insertMessage } from '../repositories/messages.js'
 import { placerFor } from '../repositories/companies.js'
@@ -128,6 +128,7 @@ ordersRouter.patch('/:id', handle(async (req) => {
       assertProductionChanges(changes, current)
     }
     assertDeliveryMethod(changes, current)
+    assertInvoiceLines(changes, current)
     assertPaymentUnchanged(changes, current)
     // Fees change only through the fee endpoints, whoever saves (clients never
     // reach this point: they are refused above).
