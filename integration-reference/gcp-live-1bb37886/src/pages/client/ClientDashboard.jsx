@@ -14,9 +14,13 @@ import { clientCode as codeByName, clientName, orderProgress, isOrderComplete, U
 import SubOrders from '../../components/SubOrders'
 import OrderCharges from '../../components/OrderCharges'
 import { PRODUCTS } from '../../data/products'
-import { documentsAvailable, documentsStored, serverDocumentRefs, maxDocumentBytes, openDocument, uploadDocument, discardDocument, emailDeliveryOffered, orderMessagesAtomic, backendName } from '../../lib/backend'
+import { documentsAvailable, serverDocumentRefs, openDocument, emailDeliveryOffered, orderMessagesAtomic, backendName } from '../../lib/backend'
 import { useClients, clientNameOf } from '../../lib/useClients'
-import { DocsUnavailable } from '../../components/DocUpload'
+import DocUpload, { DocsUnavailable } from '../../components/DocUpload'
+import { FileDropZone, FileRow, UploadRows } from '../../components/FileDrop'
+import { startUploads, useUploads } from '../../lib/uploads'
+import { useDocumentsOfKind } from '../../lib/orderDocuments'
+import { MAX_FILES_PER_ORDER } from '../../lib/fileRules'
 import { fileKind, uid } from '../../data/fulfillment'
 import { useOrders, useOrderActivity } from '../../context/OrderContext'
 import { useAuth } from '../../context/AuthContext'
@@ -149,89 +153,6 @@ function TrackOrder({ order, onOpen }) {
   )
 }
 
-// BUG_004: client-facing multi-file attach (light theme). Clients attach
-// reference material (deed scans, prior policies, payoff letters, etc.).
-// `value` is an array of doc refs { id, name, type, status, file?, url?, path? }.
-// When `orderId` is given (existing order) files upload immediately to Storage;
-// otherwise they're STAGED with the raw File (uploaded on order submit) and an
-// object URL so they preview in-session even in mock mode.
-const CLIENT_ATTACH_ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png,.tif,.tiff,application/pdf,image/*'
-const validAttach = (file) => /\.(pdf|docx?|jpe?g|png|tiff?)$/i.test(file.name || '')
-
-function ClientAttach({ orderId = null, value = [], onChange, accent = ROLE_COLOR }) {
-  const inputRef = React.useRef(null)
-  const [err, setErr] = useState('')
-  const [drag, setDrag] = useState(false)
-
-  const add = async (list) => {
-    const incoming = Array.from(list || [])
-    if (!incoming.length) return
-    if (incoming.some(f => !validAttach(f))) { setErr('PDF, Word, or image files only'); return }
-    if (maxDocumentBytes && incoming.some(f => f.size > maxDocumentBytes)) { setErr('Each file must be 25 MB or smaller'); return }
-    setErr('')
-    for (const file of incoming) {
-      const ref = { id: uid(), name: file.name, type: fileKind(file.name), status: 'staged', file, url: URL.createObjectURL(file) }
-      if (orderId && documentsStored) {
-        ref.status = 'uploading'; delete ref.file
-        onChange(v => [...v, ref])
-        try { const stored = await uploadDocument(orderId, file, 'client'); onChange(v => v.map(x => x.id === ref.id ? { ...x, ...stored, status: 'done' } : x)) }
-        catch (e) { onChange(v => v.map(x => x.id === ref.id ? { ...x, status: 'error' } : x)); if (serverDocumentRefs) setErr(e.message) }
-      } else {
-        onChange(v => [...v, ref])
-      }
-    }
-  }
-  // GCP: a stored attachment is removed on the server too (which also unlists it).
-  const remove = async (id) => {
-    const f = value.find(x => x.id === id)
-    if (serverDocumentRefs && f?.documentId) {
-      try { await discardDocument(f) } catch (e) { setErr(e.message); return }
-    }
-    onChange(v => v.filter(x => x.id !== id))
-  }
-
-  if (!documentsAvailable) return <DocsUnavailable />
-
-  return (
-    <div className="space-y-2">
-      <div role="button" tabIndex={0}
-        onClick={() => inputRef.current?.click()}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
-        onDragOver={e => { e.preventDefault(); setDrag(true) }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files) }}
-        className="rounded-xl flex flex-col items-center justify-center py-5 px-4 cursor-pointer transition-all"
-        style={{ border:`1.5px dashed ${drag ? accent : 'rgba(36,65,229,0.30)'}`, background: drag ? `${accent}10` : 'transparent' }}>
-        <UploadCloud className="w-6 h-6 mb-1.5" style={{ color: drag ? accent : '#5C6E8C' }} />
-        <div className="text-sm font-medium" style={{ color:'#12284C' }}>Drag &amp; drop or <span style={{ color:accent }}>browse</span></div>
-        <div className="text-[11px] mt-0.5" style={{ color:'#5C6E8C' }}>PDF, Word, or image · up to 25 MB each</div>
-        <input ref={inputRef} type="file" accept={CLIENT_ATTACH_ACCEPT} multiple className="hidden"
-          onChange={e => { add(e.target.files); e.target.value = '' }} />
-      </div>
-      {err && <div className="flex items-center gap-1.5 text-[12px]" style={{ color:'#dc2626' }}><AlertCircle className="w-3.5 h-3.5" /> {err}</div>}
-      {value.length > 0 && (
-        <div className="space-y-1.5">
-          {value.map(f => (
-            <div key={f.id} className="flex items-center gap-2.5 px-3 py-2 rounded-lg" style={{ background:'#fff', border:'1px solid rgba(18,40,76,0.10)' }}>
-              <FileText className="w-4 h-4 flex-shrink-0" style={{ color: f.type === 'pdf' ? '#dc2626' : f.type === 'word' ? '#2441E5' : '#5C6E8C' }} />
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-medium truncate" style={{ color:'#12284C' }}>{f.name}</div>
-                <div className="text-[10px]" style={{ color:'#5C6E8C' }}>
-                  {f.status === 'uploading' ? 'Uploading…' : f.status === 'error' ? 'Upload failed' : f.status === 'staged' ? 'Ready to send' : 'Uploaded'}
-                </div>
-              </div>
-              {(f.url || f.path || f.documentId) && f.status !== 'uploading' && (
-                <button type="button" onClick={() => openDocument(f)} title="Preview" className="p-1" style={{ color:'#5C6E8C' }}><Eye className="w-4 h-4" /></button>
-              )}
-              <button type="button" onClick={() => remove(f.id)} title="Remove" className="p-1" style={{ color:'#dc2626' }}><Trash2 className="w-4 h-4" /></button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // Colour per activity type — mirrors the notification bell (Layout.jsx) so the
 // Activity tab reads the same visual language as the bell feed.
 const ACTIVITY_DOT = { new: '#2441E5', delivered: '#16a34a', progress: '#d97706', status: '#00B8D9', user: '#2441E5', payment: '#00B8D9' }
@@ -259,15 +180,10 @@ function OrderDetailPage() {
   const [cancelState, setCancelState] = useState(
     order?.status === 'cancelled' ? 'cancelled'
       : order?.workflow?.cancelRequested ? 'requested' : 'none')
-  const [clientDocs, setClientDocs] = useState(order?.workflow?.clientDocs || [])
-  // GCP: the server's list is authoritative and may arrive after the first
-  // render (a reload); keep local entries it does not list yet (in flight,
-  // just stored, or failed).
-  const serverDocs = serverDocumentRefs ? order?.workflow?.clientDocs : null
-  useEffect(() => {
-    if (!serverDocs) return
-    setClientDocs(prev => [...serverDocs, ...prev.filter(d => !d.documentId || !serverDocs.some(s => s.documentId === d.documentId))])
-  }, [serverDocs])
+  // The order's own attachments plus what was just added here. GCP: the server
+  // lists (and unlists) them on the order itself.
+  const attached = useDocumentsOfKind(order, 'client')
+  const clientDocs = attached.documents
 
   if (!order) return (
     <div className="max-w-lg mx-auto flex flex-col items-center justify-center min-h-[50vh] text-center gap-4">
@@ -293,12 +209,7 @@ function OrderDetailPage() {
     // The GCP provider answers asynchronously (the server decides the mode).
     Promise.resolve(cancelOrder(order.id, user?.name || 'Client')).then(setCancelState)
   }
-  const syncDocs = (updater) => setClientDocs(prev => {
-    const next = typeof updater === 'function' ? updater(prev) : updater
-    // GCP: the server lists (and unlists) a client attachment on the order itself.
-    if (!serverDocumentRefs) updateOrder({ ...order, workflow: { ...order.workflow, clientDocs: next } })
-    return next
-  })
+  const syncDocs = (next) => { if (!serverDocumentRefs) updateOrder({ ...order, workflow: { ...order.workflow, clientDocs: next } }) }
   const docs = [
     order.workflow?.commitmentDoc && { ...order.workflow.commitmentDoc, label: 'Title Commitment' },
     ...(order.workflow?.supplementaryDocs || []).filter(d => d.sendToCustomer).map(d => ({ ...d.file, label: 'Supplementary' })),
@@ -402,7 +313,9 @@ function OrderDetailPage() {
               {canUpload && (
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>Provide requested documents</div>
-                  <ClientAttach orderId={order.id} value={clientDocs} onChange={syncDocs} />
+                  <DocUpload orderId={order.id} kind="client" accent={ROLE_COLOR}
+                    docs={{ ...attached, remove: async (d) => { await attached.remove(d); syncDocs(clientDocs.filter(x => x !== d)) } }}
+                    onStored={serverDocumentRefs ? undefined : ref => syncDocs([...clientDocs, ref])} />
                 </div>
               )}
             </div>
@@ -431,9 +344,10 @@ function OrderDetailPage() {
             <Row k="Delivered" v={order.completed} />
             <div className="pt-1"><span style={{ color:'#5C6E8C' }}>Progress: </span><span className="font-medium" style={{ color:'#12284C' }}>{isOrderComplete(order) ? 'Completed (100%)' : `${orderProgress(order)}%`}</span></div>
           </div>
-          {clientDocs.length > 0 && order.clarification !== 'pending' && (
+          {(clientDocs.length > 0 || attached.uploads.length > 0) && !(order.clarification === 'pending' && canUpload) && (
             <div className="glass-card p-4 space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color:'#5C6E8C' }}>Your attachments</div>
+              <UploadRows uploads={attached.uploads} />
               {clientDocs.map((d, i) => (
                 <div key={d.id || i} className="flex items-center gap-2.5 px-3 py-2 rounded-lg" style={{ background:'#fff', border:'1px solid rgba(18,40,76,0.08)' }}>
                   <FileText className="w-4 h-4 flex-shrink-0" style={{ color: d.type === 'pdf' ? '#dc2626' : d.type === 'word' ? '#2441E5' : '#5C6E8C' }} />
@@ -569,6 +483,7 @@ function PlaceOrderPage() {
   const [stepErr, setStepErr] = useState(false)
   const [submitErr, setSubmitErr] = useState('')
   const [submitWarn, setSubmitWarn] = useState('')
+  const sending = useUploads(createdId, 'client')
   const set = (k,v) => setForm(f => ({ ...f, [k]:v }))
   // Per-company people directory (#12): pick WHO is placing the order, or add a
   // new person inline. Selecting a saved person fills their details; a new person
@@ -651,26 +566,17 @@ function PlaceOrderPage() {
           placedBy, contactPhone: form.phone.trim() || null,
         },
       })
-      // BUG_004: only now do we have an order id to key Storage uploads on.
-      // Upload staged files, then persist the doc refs onto the order so they
-      // travel with it to Admin and every downstream stage (orderFiles()).
-      if (attachments.length) {
-        const clientDocs = [], failed = []
-        for (const a of attachments) {
-          if (documentsStored && a.file) {
-            try { const stored = await uploadDocument(order.id, a.file, 'client'); clientDocs.push({ id: a.id, name: a.name, type: a.type, status: 'done', ...stored }) }
-            catch (e) { clientDocs.push({ id: a.id, name: a.name, type: a.type, status: 'error' }); failed.push(`${a.name} (${e.message})`) }
-          } else {
-            // Mock mode — keep the in-session object URL so it still opens.
-            clientDocs.push({ id: a.id, name: a.name, type: a.type, status: 'done', url: a.url || null })
-          }
-        }
-        // GCP: each stored attachment is already listed on the order by the
-        // server; one that failed is reported, not kept as a local copy.
-        if (!serverDocumentRefs) updateOrder({ ...order, workflow: { ...order.workflow, clientDocs } })
-        else if (failed.length) setSubmitWarn(`The order was placed, but ${failed.length === 1 ? 'an attachment was' : 'some attachments were'} not uploaded: ${failed.join('; ')}. You can attach ${failed.length === 1 ? 'it' : 'them'} from the order page.`)
-      }
-      if (placerWarn) setSubmitWarn(w => (w ? `${w} ${placerWarn}` : placerWarn))
+      // BUG_004: only now is there an order to add the staged files to. They are
+      // sent while the confirmation shows each one's progress; a failed one is
+      // retried there -- the order itself is never placed again. GCP lists each
+      // stored file on the order itself; otherwise that is written here.
+      const clientDocs = []
+      if (attachments.length) startUploads(order.id, 'client', attachments.map(a => a.file), serverDocumentRefs ? undefined : (ref) => {
+        clientDocs.push(ref)
+        updateOrder({ ...order, workflow: { ...order.workflow, clientDocs: [...clientDocs] } })
+      })
+      setAttachments([])
+      if (placerWarn) setSubmitWarn(placerWarn)
       setCreatedId(order.id)
       setSubmitted(true)
     } catch (e) {
@@ -713,13 +619,24 @@ function PlaceOrderPage() {
       {submitWarn && (
         <p role="alert" className="text-xs mb-3 px-3 py-2 rounded-lg max-w-md" style={{ color:'#b45309', background:'rgba(245,158,11,0.10)', border:'1px solid rgba(180,83,9,0.30)' }}>{submitWarn}</p>
       )}
+      {sending.length > 0 && (
+        <div className="w-full max-w-md text-left space-y-2 my-4" aria-label="Your attachments">
+          <p role="status" className="text-[12.5px]" style={{ color:'#3D5171' }}>
+            {sending.some(u => u.status === 'error') ? 'The order was placed, but a file was not uploaded. Retry it here, or remove it.'
+              : sending.some(u => u.status !== 'done') ? 'Your files are being added to the order. Keep the portal open until they have finished.'
+              : 'All files were added to the order.'}
+          </p>
+          <UploadRows uploads={sending.filter(u => u.status !== 'done')} />
+          {sending.filter(u => u.status === 'done').map(u => <FileRow key={u.id} file={u.ref} />)}
+        </div>
+      )}
       <p className="text-xs mb-8" style={{ color:'#5C6E8C' }}>
         {emailDeliveryOffered
           ? <>We'll email a quote to {form.email || 'your email'} within 1 business hour.</>
           : <>Resolute will confirm the price and timeline here in the portal — you'll see it on the order and in your notifications. No email is sent.</>}
       </p>
       <div className="flex gap-3">
-        <button onClick={() => { setSubmitted(false); setStep(1); setCreatedId(null); setForm(makeInitialForm()); setAttachments([]) }} className="btn-primary">Place Another</button>
+        <button onClick={() => { setSubmitted(false); setStep(1); setCreatedId(null); setForm(makeInitialForm()); setAttachments([]); setSubmitWarn('') }} className="btn-primary">Place Another</button>
         <button onClick={() => navigate('/client/orders')} className="btn-secondary">Track Order</button>
       </div>
     </motion.div>
@@ -906,7 +823,13 @@ function PlaceOrderPage() {
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>Attachments <span style={{textTransform:'none',opacity:.6}}>(optional)</span></label>
                   <p className="text-[11px] mb-2" style={{ color:'#5C6E8C' }}>Deed scans, prior title policies, payoff letters, or anything else the search team should reference.</p>
-                  <ClientAttach value={attachments} onChange={setAttachments} />
+                  <div className="space-y-2">
+                    {attachments.map(a => <FileRow key={a.id} file={{ ...a, status: 'staged' }} onRemove={() => setAttachments(v => v.filter(x => x.id !== a.id))} />)}
+                    {documentsAvailable
+                      ? <FileDropZone kind="client" multiple accent={ROLE_COLOR} room={MAX_FILES_PER_ORDER - attachments.length}
+                          onFiles={files => setAttachments(v => [...v, ...files.map(file => ({ id: uid(), name: file.name, size: file.size, type: fileKind(file.name), file }))])} />
+                      : <DocsUnavailable />}
+                  </div>
                 </div>
               </div>
             )}

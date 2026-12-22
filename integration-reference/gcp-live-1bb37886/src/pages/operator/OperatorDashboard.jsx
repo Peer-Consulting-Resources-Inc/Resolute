@@ -19,6 +19,8 @@ import { emailDeliveryOffered } from '../../lib/backend'
 import { useProfiles } from '../../lib/useProfiles'
 import { worksOnDesk } from '../../lib/workspace'
 import { placeLine } from '../../lib/counties'
+import { useDocumentsOfKind } from '../../lib/orderDocuments'
+import { useUploadsPending } from '../../lib/uploads'
 
 const NAV = [
   { path: '/user',          label: 'Dashboard', icon: LayoutDashboard },
@@ -35,6 +37,7 @@ const STAGE = {
   qc:       { label: 'Typing QC',    color: '#9333ea', verb: 'Review' },
   delivery: { label: 'Delivery',     color: '#b45309', verb: 'Deliver to client' },
 }
+const pick = (from, keys) => Object.fromEntries(keys.filter(k => from[k] !== undefined).map(k => [k, from[k]]))
 const ASSIGN = [['in_house', 'In-House'], ['abs', 'ABS (Abstract)'], ['both', 'Both']]
 
 // Who an order on the desk belongs to -- shown to an admin, who works any of them.
@@ -59,11 +62,15 @@ function OperatorOrderPage() {
   const meta = STAGE[role] || {}
 
   const [assignment, setAssignment] = useState(order?.workflow?.searchAssignment || null)
-  const [doc, setDoc] = useState(role === 'examiner' ? (order?.workflow?.examinerDoc || null) : (order?.workflow?.screenerDoc || null))
   // Where nothing can be emailed (GCP mode) the package is delivered in the
   // portal only -- the screen never offers or records an email nobody sends.
   const [method, setMethod] = useState(emailDeliveryOffered ? (order?.workflow?.deliveryMethod || 'email') : 'portal')
   const [notes, setNotes] = useState('')
+  // The files of the stage being worked. The first is the one named on the order
+  // (as ever); the others belong to the order by their kind.
+  const docKind = role === 'examiner' ? 'examiner' : 'screener'
+  const docs = useDocumentsOfKind(order, docKind)
+  const uploading = useUploadsPending(order?.id, docKind)
 
   if (!order) return (
     <div className="max-w-lg mx-auto flex flex-col items-center justify-center min-h-[50vh] text-center gap-4">
@@ -111,8 +118,10 @@ function OperatorOrderPage() {
     rejectQc(order.id, notes.trim(), user?.name, role)
     navigate('/user')
   }
-  const canSubmit = isActionable && (role === 'screener' ? !!assignment
-    : role === 'examiner' ? !!(doc && doc.status === 'done')
+  const doc = docs.documents[0] ? { ...pick(docs.documents[0], ['id', 'documentId', 'name', 'type', 'size', 'url', 'path']), status: 'done' } : null
+  const submittedDoc = (d) => (d.documentId && d.documentId === order.workflow?.[`${docKind}Doc`]?.documentId ? 'already submitted with this order' : null)
+  const canSubmit = isActionable && (role === 'screener' ? !!assignment && !uploading
+    : role === 'examiner' ? !!doc && !uploading
     : true)
   const msgCount = getOrderThread(order.id).length + getOrderNotes(order.id).length
 
@@ -143,14 +152,14 @@ function OperatorOrderPage() {
                 ))}
               </div>
             </Panel>
-            <Panel title="Search document" hint="Optional at this stage.">
-              <DocUpload orderId={order.id} kind="screener" value={doc} onChange={setDoc} accent={ROLE_COLOR} />
+            <Panel title="Search documents" hint="Optional at this stage.">
+              <DocUpload orderId={order.id} kind="screener" docs={docs} keep={submittedDoc} accent={ROLE_COLOR} />
             </Panel>
           </>
         )}
         {role === 'examiner' && (
-          <Panel title="Researched document" hint="Required before this order can go back to Admin.">
-            <DocUpload orderId={order.id} kind="examiner" value={doc} onChange={setDoc} accent={ROLE_COLOR} />
+          <Panel title="Researched documents" hint="At least one is required before this stage can be completed.">
+            <DocUpload orderId={order.id} kind="examiner" docs={docs} keep={submittedDoc} accent={ROLE_COLOR} />
           </Panel>
         )}
         {role === 'typer' && (
@@ -230,6 +239,11 @@ function OperatorOrderPage() {
               <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
                 placeholder={(single || planned) ? 'Notes, or a reason if you escalate to Admin…' : 'Notes (optional)…'} className="input-field text-sm resize-none" />
             </Panel>
+            {uploading && (role === 'screener' || role === 'examiner') && (
+              <p role="note" className="text-[12px]" style={{ color: '#a16207' }}>
+                {uploading === 'busy' ? 'You can submit once the files have finished uploading.' : 'A file was not uploaded: retry it or remove it before submitting.'}
+              </p>
+            )}
             <button disabled={!canSubmit}
               onClick={() => advance(
                 role === 'screener' ? { searchAssignment: assignment, screenerDoc: doc }
@@ -272,7 +286,7 @@ function OperatorOrderPage() {
       )
     }},
     { key:'files', label:'Files', icon:Files, render: () => (
-      <Panel title="Attached documents"><AttachedDocs workflow={order.workflow} /></Panel>
+      <Panel title="Attached documents"><AttachedDocs order={order} /></Panel>
     )},
     { key:'messages', label:'Messages', icon:Inbox, badge: msgCount || null, render: () => (
       <Panel>

@@ -414,18 +414,12 @@ export function completeness(f) {
     { key: 'vesting',     label: 'Title Vesting',         done: !!(vestText && vestText.trim()) },
     { key: 'legal',       label: 'Legal Description',     done: !!f.legalDescription?.trim() },
     { key: 'estate',      label: 'Estate Type',           done: !!f.estateType?.trim() },
-    { key: 'searchdoc',   label: 'Title Search Document', done: !!f.titleSearchDoc },
+    { key: 'searchdoc',   label: 'Title Search Document', done: !!f.titleSearchDoc && !['uploading', 'error'].includes(f.titleSearchDoc.status) },
     { key: 'requirements',label: 'Commitment Requirements', done: f.requirementsNone || (f.requirements || []).length > 0 },
   ]
   return { items, done: items.filter(i => i.done).length, total: items.length }
 }
 
 // File validation shared by both upload sections (§2.6).
-export const ACCEPTED_DOCS = '.pdf,.doc,.docx,application/pdf,application/msword,' +
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-export function validDocType(file) {
-  const name = (file.name || '').toLowerCase()
-  return /\.(pdf|doc|docx)$/.test(name)
-}
 export const fileKind = (name = '') =>
   /\.pdf$/i.test(name) ? 'pdf' : /\.docx?$/i.test(name) ? 'word' : 'other'

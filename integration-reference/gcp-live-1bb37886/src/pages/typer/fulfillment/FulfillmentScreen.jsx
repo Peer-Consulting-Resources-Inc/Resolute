@@ -21,7 +21,10 @@ import { nextRoleFor } from '@domain'
 import OrderMessages from '../../../components/OrderMessages'
 import { CommitmentDocumentModal } from '../../../components/CommitmentDocument'
 import { commitmentPdfBlob, commitmentFileName } from '../../../lib/commitmentPdf'
-import { FileDropZone, FileRow, makeFileRef } from './FileDrop'
+import { FileDropZone, FileRow, UploadRows } from '../../../components/FileDrop'
+import { startUploads, useUploads, useUploadsPending } from '../../../lib/uploads'
+import { useOrderDocuments } from '../../../lib/orderDocuments'
+import { MAX_FILES_PER_ORDER } from '../../../lib/fileRules'
 import RequirementsSection from './RequirementsSection'
 import ExceptionsSection from './ExceptionsSection'
 import InvoiceBlock from './InvoiceBlock'
@@ -451,63 +454,36 @@ function TitleVesting({ f, set }) {
 }
 
 // ── Section 7: Title Search Document (single) ────────────────────────────────
-function useUploadSim(set) {
-  // Returns a starter that simulates upload progress for a given file ref + patcher.
-  return (refId, patch) => {
-    let p = 0
-    const tick = setInterval(() => {
-      p = Math.min(100, p + 14 + Math.random() * 16)
-      const done = p >= 100
-      set(d => patch(d, refId, Math.round(p), done ? 'done' : 'uploading'))
-      if (done) clearInterval(tick)
-    }, 170)
-  }
-}
+// Only stored files enter the draft: what is still on its way is kept by
+// lib/uploads. A row an earlier version left behind in the middle of an upload
+// can only be removed.
+const draftRow = (file) => (['uploading', 'error'].includes(file.status)
+  ? { ...file, status: 'error', error: `Not uploaded${file.error ? ` — ${file.error}` : ''}. Remove it and add the file again.` } : file)
 
 function TitleSearchDoc({ order, f, set }) {
-  const sim = useUploadSim(set)
-  const onFiles = async (files) => {
-    const ref = makeFileRef(files[0])
-    set(d => ({ ...d, titleSearchDoc: ref }))
-    const patch = (extra) => set(d => ({ ...d, titleSearchDoc: d.titleSearchDoc?.id === ref.id ? { ...d.titleSearchDoc, ...extra } : d.titleSearchDoc }))
-    if (UPLOADS) {
-      try { const stored = await uploadDocument(order.id, files[0], 'title_search'); patch({ progress: 100, ...stored, status: 'done' }) }
-      catch (e) { patch({ status: 'error', ...(serverDocumentRefs ? { error: e.message } : {}) }) }
-    } else {
-      sim(ref.id, (d, rid, prog, status) => ({ ...d, titleSearchDoc: d.titleSearchDoc?.id === rid ? { ...d.titleSearchDoc, progress: prog, status } : d.titleSearchDoc }))
-    }
-  }
+  const uploads = useUploads(order.id, 'title_search')
   const doc = f.titleSearchDoc
-  return doc ? (
-    <FileRow file={doc}
-      onRemove={() => { discard(doc); set(d => ({ ...d, titleSearchDoc: null })) }}
-      onReplace={() => { discard(doc); set(d => ({ ...d, titleSearchDoc: null })) }} />
-  ) : (
-    <div>
-      <div className="text-[12.5px] italic mb-2.5" style={{ color: T.dim }}>No Title Search Document has been added.</div>
-      <FileDropZone onFiles={onFiles} />
+  return (
+    <div className="space-y-2">
+      {doc && <FileRow file={draftRow(doc)} onRemove={() => { discard(doc); set(d => ({ ...d, titleSearchDoc: null })) }} />}
+      <UploadRows uploads={uploads} />
+      {!doc && !uploads.length && (
+        <>
+          <div className="text-[12.5px] italic mb-2.5" style={{ color: T.dim }}>No Title Search Document has been added.</div>
+          <FileDropZone kind="title_search" onFiles={files => startUploads(order.id, 'title_search', files, ref => set(d => ({ ...d, titleSearchDoc: ref })))} />
+        </>
+      )}
     </div>
   )
 }
 
 // ── Section 8: Supplementary documents (multi) ───────────────────────────────
 function Supplementary({ order, f, set }) {
-  const sim = useUploadSim(set)
-  const patchFile = (rid, extra) => set(d => ({ ...d, supplementaryDocs: d.supplementaryDocs.map(x => x.file.id === rid ? { ...x, file: { ...x.file, ...extra } } : x) }))
-  const onFiles = (files) => {
-    const refs = files.map(makeFileRef)
-    set(d => ({ ...d, supplementaryDocs: [...d.supplementaryDocs, ...refs.map(r => ({ file: r, sendToCustomer: true }))] }))
-    refs.forEach((ref, i) => {
-      if (UPLOADS) {
-        uploadDocument(order.id, files[i], 'supplementary')
-          .then((stored) => patchFile(ref.id, { progress: 100, ...stored, status: 'done' }))
-          .catch((e) => patchFile(ref.id, { status: 'error', ...(serverDocumentRefs ? { error: e.message } : {}) }))
-      } else {
-        sim(ref.id, (d, rid, prog, status) => ({ ...d, supplementaryDocs: d.supplementaryDocs.map(x => x.file.id === rid ? { ...x, file: { ...x.file, progress: prog, status } } : x) }))
-      }
-    })
-  }
+  const [listed] = useOrderDocuments(order)
+  const uploads = useUploads(order.id, 'supplementary')
   const docs = f.supplementaryDocs
+  const onFiles = (files) => startUploads(order.id, 'supplementary', files,
+    ref => set(d => ({ ...d, supplementaryDocs: [...d.supplementaryDocs, { file: ref, sendToCustomer: true }] })))
   const allOn = docs.length > 0 && docs.every(d => d.sendToCustomer)
   const toggleAll = () => set(d => ({ ...d, supplementaryDocs: d.supplementaryDocs.map(x => ({ ...x, sendToCustomer: !allOn })) }))
   const toggle = (rid, v) => set(d => ({ ...d, supplementaryDocs: d.supplementaryDocs.map(x => x.file.id === rid ? { ...x, sendToCustomer: v } : x) }))
@@ -523,13 +499,15 @@ function Supplementary({ order, f, set }) {
           </label>
           <div className="space-y-2">
             {docs.map(d => (
-              <FileRow key={d.file.id} file={d.file} checkbox checked={d.sendToCustomer}
+              <FileRow key={d.file.id} file={draftRow(d.file)} checkbox checked={d.sendToCustomer}
                 onCheck={v => toggle(d.file.id, v)} onRemove={() => remove(d.file.id)} />
             ))}
           </div>
         </>
       )}
-      <FileDropZone onFiles={onFiles} multiple compact />
+      {uploads.length > 0 && <div className="space-y-2"><UploadRows uploads={uploads} /></div>}
+      <FileDropZone kind="supplementary" onFiles={onFiles} multiple
+        room={Math.max(0, MAX_FILES_PER_ORDER - Math.max(listed?.length || 0, docs.length) - uploads.length)} />
     </div>
   )
 }
@@ -566,11 +544,13 @@ function Finalize({ comp, order, f, user, navigate }) {
   const isAdmin = useLocation().pathname.startsWith('/admin/')
   const due = nextRoleFor(order)
   const notDue = isAdmin ? !!order.completedDates?.typer : due !== 'typer'
+  // Once typing is complete the server takes no more of its files.
+  const uploading = useUploadsPending(order.id, 'title_search', 'supplementary')
   // Every stage parks with Admin for approval before the next one (CLAUDE.md);
   // typing is no exception, from either the typer portal or the Single Seating
   // desk — so this path never calls completeStep.
   const submit = async () => {
-    if (!ready || submitting || notDue) return
+    if (!ready || submitting || notDue || uploading) return
     setSubmitting(true)
     // Stamp the final invoice total on the order — this becomes the payable
     // amount on the client Billing page (replaces the estimate).
@@ -676,9 +656,14 @@ function Finalize({ comp, order, f, user, navigate }) {
           {order.completedDates?.typer ? 'Typing is already complete on this order.' : 'Typing cannot be submitted yet: an earlier stage of this order is not complete.'}
         </p>
       )}
+      {uploading && (
+        <p role="note" className="text-[12.5px] mb-3" style={{ color: T.warn }}>
+          {uploading === 'busy' ? 'You can submit once the files have finished uploading.' : 'A file was not uploaded: retry it or remove it before submitting.'}
+        </p>
+      )}
       <div className="flex items-center gap-2 flex-wrap">
         <GhostButton icon={FileText} onClick={() => setShowDoc(true)}>Generate Commitment Document</GhostButton>
-        <AccentButton icon={Send} disabled={!ready || submitting || notDue} onClick={submit}>
+        <AccentButton icon={Send} disabled={!ready || submitting || notDue || !!uploading} onClick={submit}>
           {submitting ? 'Generating…' : isAdmin ? 'Mark typing complete' : 'Submit'}
         </AccentButton>
       </div>
@@ -693,7 +678,7 @@ function ContextRail({ order, f, user }) {
   return (
     <aside className="hidden xl:block w-[300px] flex-shrink-0">
       <div className="sticky top-5 space-y-4">
-        <AttachedDocs workflow={order.workflow} />
+        <AttachedDocs order={order} />
         <RailCard icon={MapPin} title="Full Address">
           <div className="text-[13px] font-medium leading-snug" style={{ color: T.text }}>{f.meta.address}</div>
           <div className="text-[12px] mt-0.5" style={{ color: T.faint }}>{placeLine(countyLabel(order.county, order.state), order.state)}</div>
@@ -842,7 +827,7 @@ function OverviewTab({ order, f, user }) {
         </Card>
       )}
 
-      <AttachedDocs workflow={order.workflow} />
+      <AttachedDocs order={order} />
 
       {/* Additional fees — Admin always, or the production user working the
           typer stage, can raise a fee the client must approve before it can

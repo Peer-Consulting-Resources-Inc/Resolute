@@ -16,7 +16,8 @@ import AdminBilling from './AdminBilling'
 import AdminPlaceOrder from './AdminPlaceOrder'
 import AdminSettings from './AdminSettings'
 import { downloadCsv } from '../../lib/exportCsv'
-import { openDocument, messagingAvailable, serverDocumentRefs, listOrderDocuments, orderMessagesAtomic, backendName } from '../../lib/backend'
+import { openDocument, messagingAvailable, orderMessagesAtomic, backendName } from '../../lib/backend'
+import { documentsOf, useOrderDocuments } from '../../lib/orderDocuments'
 import {
   userAdmin, listUsers, createUser, updateUser, activateUser, setUserActive, resetUserPassword, removeUser,
   requestPasswordReset,
@@ -35,7 +36,7 @@ import { STATUS_META as STATUS_MAP } from '../../lib/orderStatus'
 import { ORDER_TABS, tabOf, tabCounts, withinRange, propertyOf, DATE_RANGES } from '../../lib/ordersView'
 import { ROLE_COLOR, density } from '../../lib/ui'
 import FulfillmentScreen from '../typer/fulfillment/FulfillmentScreen'
-import AttachedDocs from '../../components/AttachedDocs'
+import AttachedDocs, { stageDocuments } from '../../components/AttachedDocs'
 import OrderCharges from '../../components/OrderCharges'
 import { orderSubtitle } from '../../components/OrderDetailLayout'
 import OrderThread from '../../components/OrderThread'
@@ -235,16 +236,15 @@ const DETAIL_TABS = [
   { key:'inbox',    label:'Inbox' },
   { key:'files',    label:'Files' },
 ]
-// Real files attached to an order by earlier stages (carried on order.workflow).
-const orderFiles = (order) => {
-  const w = order.workflow || {}
-  const out = []
-  ;(w.clientDocs || []).forEach(d => out.push({ ...d, stage: 'Client · Upload' }))
-  if (w.screenerDoc) out.push({ ...w.screenerDoc, stage: 'Screening' })
-  if (w.examinerDoc) out.push({ ...w.examinerDoc, stage: 'Examination' })
-  if (w.commitmentDoc) out.push({ ...w.commitmentDoc, stage: 'Typing · Commitment' })
-  return out
-}
+// The files of an order: those named on it, and the rest of the server's list
+// (further screening and examination files, the typing stage's own uploads).
+const orderFiles = (order, listed) => [
+  ...[['client', 'Client · Upload'], ['screener', 'Screening'], ['examiner', 'Examination']]
+    .flatMap(([kind, stage]) => documentsOf(order, kind, listed).map(d => ({ ...d, stage }))),
+  ...(order.workflow?.commitmentDoc ? [{ ...order.workflow.commitmentDoc, stage: 'Typing · Commitment' }] : []),
+  ...[['title_search', 'Typing · Title Search Document'], ['supplementary', 'Typing · Supplementary']]
+    .flatMap(([kind, stage]) => documentsOf(order, kind, listed).map(d => ({ ...d, stage }))),
+]
 
 // Internal notes on an order — written by any staff member (screener, examiner,
 // typer, delivery, Single Seating) to flag something for Admin. RLS keeps these
@@ -589,19 +589,8 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
     if (orderMessagesAtomic && sent.ok === false) window.alert(`The order was confirmed, but ${notified(sent)}.`)
     onClose()
   }
-  // GCP: the typing stage's own uploads (Title Search Document, supplementary
-  // files) live in the document store, not on the order -- list them too.
-  const [typingDocs, setTypingDocs] = useState([])
-  useEffect(() => {
-    if (!serverDocumentRefs) return undefined
-    let alive = true
-    listOrderDocuments(order.id).then(list => {
-      if (alive && list) setTypingDocs(list.filter(d => d.kind === 'title_search' || d.kind === 'supplementary')
-        .map(d => ({ ...d, stage: d.kind === 'title_search' ? 'Typing · Title Search Document' : 'Typing · Supplementary' })))
-    })
-    return () => { alive = false }
-  }, [order.id, order.updatedAt])
-  const files = [...orderFiles(order), ...typingDocs]
+  const [listed] = useOrderDocuments(order)
+  const files = orderFiles(order, listed)
   // Order specifics the client submitted on the place-order form, carried on
   // order.workflow.intake (property, parties/owner names, APN, contact, notes).
   const intake = order.workflow?.intake
@@ -832,8 +821,8 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
             </div>
           </div>
 
-          {order.workflow && (order.workflow.screenerDoc || order.workflow.examinerDoc) && (
-            <div style={{ padding:'0 22px 18px' }}><AttachedDocs workflow={order.workflow} /></div>
+          {stageDocuments(order, listed).length > 0 && (
+            <div style={{ padding:'0 22px 18px' }}><AttachedDocs order={order} /></div>
           )}
 
           {/* Additional fees — Admin raises a fee the client must approve before it

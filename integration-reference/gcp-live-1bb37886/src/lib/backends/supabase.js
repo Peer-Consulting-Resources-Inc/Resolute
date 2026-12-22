@@ -129,15 +129,13 @@ export function onPasswordRecovery(cb) {
 export const backendName = 'supabase'
 // Messages and documents work here: Supabase tables and Storage when configured,
 // the in-browser demo otherwise (unchanged). Client attachment references are
-// written by the browser (serverDocumentRefs false), there is no extra size
-// check beyond Storage's own, and removing an upload from a form leaves the
-// stored file as it always has (discardDocument is a no-op).
+// written by the browser (serverDocumentRefs false), and removing an upload from
+// a form leaves the stored file as it always has (discardDocument is a no-op).
 export const messagingAvailable = true
 export const documentsAvailable = true
 export const documentsStored = isSupabaseConfigured
 export const serverDocumentRefs = false
 export const fulfillmentStored = isSupabaseConfigured
-export const maxDocumentBytes = null
 export async function discardDocument() { /* unchanged behaviour: nothing is removed */ }
 export async function listOrderDocuments() { return null }
 // Messages carry attachments, activity is the browser-logged feed, the bell

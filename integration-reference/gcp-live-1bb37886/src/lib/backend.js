@@ -30,9 +30,8 @@ export const {
   // available" instead of keeping a local copy)
   messagingAvailable, documentsAvailable,
   // documents: uploads persist to the backend (else the in-browser demo), the
-  // server lists client attachments itself, the typer's draft is saved, and the
-  // client-side size limit (null = none beyond the backend's own)
-  documentsStored, serverDocumentRefs, fulfillmentStored, maxDocumentBytes,
+  // server lists client attachments itself, and the typer's draft is saved
+  documentsStored, serverDocumentRefs, fulfillmentStored,
   // communication: message attachments, the activity trail recorded by the
   // server, in-app notifications from the server, and whether the delivery
   // screen offers email (false where nothing can be emailed)

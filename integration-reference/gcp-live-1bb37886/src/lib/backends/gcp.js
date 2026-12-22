@@ -33,6 +33,8 @@
 // The Firebase web config is public by design (it names the project; it is not
 // a credential). No service-account key is ever read by the browser.
 
+import { fileRefusal } from '../fileRules.js'
+
 // ── Configuration ─────────────────────────────────────────────────────────────
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -107,7 +109,6 @@ export const documentsAvailable = CONFIG.ok
 export const documentsStored = CONFIG.ok
 export const serverDocumentRefs = true
 export const fulfillmentStored = CONFIG.ok
-export const maxDocumentBytes = 25 * 1024 * 1024
 export const passwordResetAvailable = CONFIG.ok
 // Client payments: the client's report and the billing owner's decision are the
 // API's (the two-step check workflow, decided by the database), and so are
@@ -868,7 +869,7 @@ export async function nextOrderId() { return null }
 // a reference carries the server's documentId -- never a storage path or URL.
 // Downloads are fetched with the ID token and opened from a local blob, so no
 // credential or bucket address ever appears in a URL.
-async function rawApi(path, { method = 'GET', body, contentType } = {}) {
+async function rawApi(path, { method = 'GET', body, contentType, onProgress, signal } = {}) {
   const fb = await firebase()
   const fbUser = fb.auth.currentUser
   if (!fbUser) throw new Error(MSG.session)
@@ -881,44 +882,115 @@ async function rawApi(path, { method = 'GET', body, contentType } = {}) {
       return { status: 401, ok: false, json: async () => null }
     }
     let res
+    const headers = { authorization: `Bearer ${token}`, ...(contentType ? { 'content-type': contentType } : {}) }
     try {
-      res = await fetch(`${CONFIG.apiBase}${path}`, {
-        method, body, credentials: 'omit', cache: 'no-store',
-        headers: { authorization: `Bearer ${token}`, ...(contentType ? { 'content-type': contentType } : {}) },
-      })
+      res = onProgress && typeof XMLHttpRequest !== 'undefined'
+        ? await sendWithProgress(`${CONFIG.apiBase}${path}`, { method, body, headers, onProgress, signal })
+        : await fetch(`${CONFIG.apiBase}${path}`, { method, body, credentials: 'omit', cache: 'no-store', headers, signal })
     } catch {
-      throw unavailable(MSG.dataDown)
+      throw signal?.aborted ? new Error(CANCELLED) : unavailable(MSG.dataDown)
     }
     if (res.status === 401 && attempt === 0) continue
     return res
   }
   return { status: 401, ok: false, json: async () => null }
 }
+// fetch cannot report how much of a body has been sent; XMLHttpRequest can. Once
+// everything is sent the request is left to finish even if it is cancelled: the
+// server may have stored the file, and only its answer says which one to remove.
+const sendWithProgress = (url, { method, body, headers, onProgress, signal }) => new Promise((resolve, reject) => {
+  const x = new XMLHttpRequest()
+  let sent = false
+  x.open(method, url)
+  for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v)
+  x.upload.onprogress = (e) => onProgress(e.loaded)
+  x.upload.onload = () => { sent = true; onProgress(body.size) }
+  x.onload = () => resolve(new Response(x.responseText || null, { status: x.status }))
+  x.onerror = x.onabort = () => reject(new TypeError('the request did not complete'))
+  signal?.addEventListener('abort', () => { if (!sent) x.abort() }, { once: true })
+  if (signal?.aborted) reject(new TypeError('cancelled'))
+  else x.send(body)
+})
+const CANCELLED = 'The upload was cancelled.'
 const reasonFrom = async (res) => { const j = await res.json().catch(() => null); return j && typeof j.error === 'string' ? j.error : null }
 function documentError(status, reason, verb) {
   if (status === 401) return MSG.session
   if (status === 404) return `${verb}: this document or order no longer exists or is not visible to you.`
-  if (status === 413) return `${verb}: the file is larger than 25 MB.`
-  if ([400, 403, 409, 415].includes(status)) return `${verb}: ${reason || 'not allowed'}.`
+  if (status === 413) return `${verb}: ${reason || 'the file is too large'}.`
+  if ([400, 403, 409, 415, 429].includes(status)) return `${verb}: ${reason || 'not allowed'}.`
   if (status === 502 || status === 503) return `${verb}: ${reason || 'document storage is unavailable'}.`
   return `${verb}: the service failed (HTTP ${status}); nothing was confirmed — try again.`
 }
-const DOC_RE = /\.(pdf|docx?|jpe?g|png|tiff?)$/i
 
 // -> { documentId, name, type, size } once the server has stored the file.
-export async function uploadDocument(orderId, file, kind) {
+// `onProgress(bytes sent)`; `signal` cancels, and whatever arrived is removed.
+// `resume` is an object the caller keeps for this file: passing it again after a
+// failure continues a large upload where it stopped, and an upload whose answer
+// was lost is found again instead of stored twice.
+export async function uploadDocument(orderId, file, kind, { onProgress, signal, resume = {} } = {}) {
   if (!kind) throw new Error('Not uploaded: the document kind is missing.')
-  if (!file || !DOC_RE.test(file.name || '')) throw new Error('Not uploaded: unsupported file type.')
-  if (file.size > maxDocumentBytes) throw new Error('Not uploaded: the file is larger than 25 MB.')
-  if (!file.size) throw new Error('Not uploaded: the file is empty.')
-  const res = await rawApi(`/api/orders/${encodeURIComponent(orderId)}/documents?${new URLSearchParams({ kind, filename: file.name })}`,
-    { method: 'POST', body: file, contentType: 'application/octet-stream' })
-  if (res.status === 201) {
-    const d = await res.json().catch(() => null)
-    if (d && d.documentId) return { documentId: d.documentId, name: d.name, type: d.type, size: d.size, url: null, path: null }
+  const refused = fileRefusal(file, kind)
+  if (refused) throw new Error(`Not uploaded: ${refused}.`)
+  const base = `/api/orders/${encodeURIComponent(orderId)}/documents`, about = { kind, filename: file.name }
+  const res = file.size > SINGLE_REQUEST_BYTES
+    ? await uploadInParts(`${base}/uploads`, file, about, { onProgress, signal, resume })
+    : await rawApi(`${base}?${new URLSearchParams(about)}`, { method: 'POST', body: file, contentType: 'application/octet-stream', onProgress, signal })
+  const d = res.ok ? await res.json().catch(() => null) : null
+  if (!d?.documentId) throw new Error(documentError(res.status, await reasonFrom(res), 'Not uploaded'))
+  if (signal?.aborted) {
+    await discardDocument(d)
+    throw new Error(CANCELLED)
   }
-  throw new Error(documentError(res.status, await reasonFrom(res), 'Not uploaded'))
+  return { documentId: d.documentId, name: d.name, type: d.type, size: d.size, url: null, path: null }
 }
+
+// Over 25 MB: Cloud Run takes at most 32 MiB in one request, so the file goes in
+// parts of 8 MiB, each with its SHA-256; the server joins and checks them
+// (services/api/src/routes/documentParts.js). -> the last Response.
+const SINGLE_REQUEST_BYTES = 25 * 1024 * 1024
+const PART_BYTES = 8 * 1024 * 1024
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
+async function uploadInParts(base, file, about, { onProgress, signal, resume }) {
+  if (!resume.id) Object.assign(resume, { id: crypto.randomUUID(), next: 0 })
+  const root = `${base}/${resume.id}`, query = new URLSearchParams({ ...about, size: String(file.size) })
+  // This upload cannot go on: remove its parts; sending the file again starts over.
+  const giveUp = () => { rawApi(root, { method: 'DELETE' }).catch(() => {}); resume.id = null }
+  // A dropped connection or a passing fault is not the person's problem yet.
+  const persist = async (request) => {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === RETRY_AFTER.length
+      try {
+        const res = await request()
+        if (last || !(res.status >= 500 || (res.status === 400 && /send it again/.test(await reasonFrom(res.clone()))))) return res
+      } catch (err) {
+        if (last || signal?.aborted) throw err
+      }
+      await pause(RETRY_AFTER[attempt])
+      if (signal?.aborted) throw new Error(CANCELLED)
+    }
+  }
+  try {
+    for (; resume.next * PART_BYTES < file.size; resume.next++) {
+      const start = resume.next * PART_BYTES, part = file.slice(start, start + PART_BYTES)
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await part.arrayBuffer()))
+      const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+      const res = await persist(() => rawApi(`${root}/parts/${resume.next}?${query}&sha256=${sha256}`,
+        { method: 'PUT', body: part, contentType: 'application/octet-stream', onProgress: onProgress && ((sent) => onProgress(start + sent)), signal }))
+      if (!res.ok) { if (res.status < 500) giveUp(); return res }
+    }
+    onProgress?.(file.size)
+    for (let waited = 0; ; waited++) {
+      const res = await persist(() => rawApi(`${root}/complete?${query}`, { method: 'POST' }))
+      if (res.status === 409 && waited < 40 && (await res.clone().json().catch(() => null))?.finishing) { await pause(3000); continue }
+      if (!res.ok && res.status < 500) giveUp()
+      return res
+    }
+  } catch (err) {
+    if (signal?.aborted) giveUp()
+    throw err
+  }
+}
+const RETRY_AFTER = [1000, 3000, 8000]
 
 // Remove an upload that is no longer wanted (the server decides whether it may
 // still be removed). Already gone is fine.
@@ -939,7 +1011,16 @@ export async function listOrderDocuments(orderId) {
   return null
 }
 
-// Open a stored document: PDFs and images in the reusable pop-out window, Word
+// Text saved by Windows programs is often not UTF-8: read it the way it was
+// written, so that accents and dashes show as typed.
+async function readableText(blob) {
+  const bytes = await blob.arrayBuffer()
+  let text
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { text = new TextDecoder('windows-1252').decode(bytes) }
+  return new Blob([text], { type: 'text/plain;charset=utf-8' })
+}
+
+// Open a stored document: PDFs, text and images in the reusable pop-out window, Word
 // files as a download. Anything not stored by the server cannot be opened.
 const DOC_WINDOW = 'resolute-doc-viewer'
 export async function openDocument(ref) {
@@ -949,10 +1030,15 @@ export async function openDocument(ref) {
   }
   const inline = ref.type === 'pdf' || ref.type === 'other'
   const win = inline ? window.open('about:blank', DOC_WINDOW, 'popup,width=1000,height=800') : null
+  try { win.document.body.textContent = `Loading ${ref.name || 'the document'}…` } catch { /* no window, or it still shows the last document */ }
   try {
     const res = await rawApi(`/api/documents/${encodeURIComponent(ref.documentId)}/content`)
     if (!res.ok) throw new Error(documentError(res.status, await reasonFrom(res), 'The document cannot be opened'))
-    const url = URL.createObjectURL(await res.blob())
+    let blob = await res.blob()
+    // A large file is sent without its length, so a cut-off one looks complete.
+    if (Number(ref.size) > 0 && blob.size !== Number(ref.size)) throw new Error('The document cannot be opened: the download was cut off. Try again.')
+    if (/\.txt$/i.test(ref.name || '')) blob = await readableText(blob)
+    const url = URL.createObjectURL(blob)
     setTimeout(() => URL.revokeObjectURL(url), 120000)
     if (win) {
       win.location.href = url

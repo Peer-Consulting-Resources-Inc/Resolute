@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
+import { stopUploads } from '../lib/uploads'
 import { isAuthConfigured, authConfigError, backendName, getCurrentUser, signIn, signOut, onAuthChange, onPasswordRecovery, updatePassword as backendUpdatePassword } from '../lib/backend'
 import { DEMO_USER } from '../data/demoData'
 
@@ -114,6 +115,9 @@ export function AuthProvider({ children }) {
   // (no signIn, no Supabase session), so it can't reach real data and resets on
   // refresh. The demo client view reads its own fixture (see demoData.js).
   const loginAsDemo = () => setUser({ ...DEMO_USER })
+
+  // Nothing of one person's is sent under another's sign-in.
+  useEffect(() => stopUploads, [user?.id])
 
   const logout = async () => {
     if (isAuthConfigured && !user?.demo) await signOut()

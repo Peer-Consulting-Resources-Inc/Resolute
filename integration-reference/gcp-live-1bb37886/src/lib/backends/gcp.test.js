@@ -417,8 +417,8 @@ describe('orders through the data API', () => {
     await expect(P.markOrderPayment('RTS-10049', { status: 'marked' })).rejects.toThrow(/report a payment through reportPayment/)
     expect(calls.length).toBe(before)
     expect([P.serverPayments, P.billingTermsAvailable, P.vendorPayoutsAvailable, P.notificationPrefsLive]).toEqual([true, true, true, true])
-    expect([P.messagingAvailable, P.documentsAvailable, P.documentsStored, P.serverDocumentRefs, P.fulfillmentStored, P.maxDocumentBytes, await P.nextOrderId()])
-      .toEqual([true, true, true, true, true, 25 * 1024 * 1024, null])
+    expect([P.messagingAvailable, P.documentsAvailable, P.documentsStored, P.serverDocumentRefs, P.fulfillmentStored, await P.nextOrderId()])
+      .toEqual([true, true, true, true, true, null])
     expect([P.messageAttachmentsAvailable, P.serverActivity, P.serverNotifications, P.emailDeliveryOffered, P.orderMessagesAtomic]).toEqual([true, true, true, false, true])
     expect(P.backendNotice).toMatch(/orders, order documents, the typing draft, portal messages, activity history, in-app notifications and client payment reports/)
     expect(P.backendNotice).toMatch(/client payment reports \(ACH \/ check, confirmed by the billing owner\) use the API/)
@@ -481,7 +481,7 @@ describe('orders through the data API', () => {
     expect([sent.method, sent.headers['content-type'], sent.body, sent.headers.authorization, sent.credentials])
       .toEqual(['POST', 'application/octet-stream', file, 'Bearer tok.uidA.sig', 'omit'])
     for (const [status, error, msg] of [[415, 'the file content does not match its type (only genuine PDF, Word or image files are accepted)', 'Not uploaded: the file content does not match its type (only genuine PDF, Word or image files are accepted).'],
-      [403, 'you may not add this document to this order now', 'Not uploaded: you may not add this document to this order now.'], [413, 'x', 'Not uploaded: the file is larger than 25 MB.'],
+      [403, 'you may not add this document to this order now', 'Not uploaded: you may not add this document to this order now.'], [413, 'the file is larger than 25 MB', 'Not uploaded: the file is larger than 25 MB.'],
       [503, 'document storage is unavailable; nothing was stored', 'Not uploaded: document storage is unavailable; nothing was stored.'], [404, 'not found', /no longer exists or is not visible/]]) {
       Object.assign(reply, { status, body: { error } })
       await expect(P.uploadDocument('RTS-10049', file, 'examiner')).rejects.toThrow(msg)
@@ -489,13 +489,103 @@ describe('orders through the data API', () => {
     const before = calls.length
     await expect(P.uploadDocument('RTS-10049', file)).rejects.toThrow('the document kind is missing')
     await expect(P.uploadDocument('RTS-10049', new File(['x'], 'page.html'), 'client')).rejects.toThrow('unsupported file type')
-    await expect(P.uploadDocument('RTS-10049', { name: 'big.pdf', size: 25 * 1024 * 1024 + 1 }, 'client')).rejects.toThrow('larger than 25 MB')
+    await expect(P.uploadDocument('RTS-10049', { name: 'big.pdf', size: 25 * 1024 * 1024 + 1 }, 'message')).rejects.toThrow('larger than 25 MB')
+    await expect(P.uploadDocument('RTS-10049', { name: 'big.pdf', size: 100 * 1024 * 1024 + 1 }, 'client')).rejects.toThrow('larger than 100 MB')
     expect(calls.length).toBe(before)                                  // refused before anything is sent
     await P.discardDocument({ documentId: 'd1' })
     await P.discardDocument({ documentId: 'd3' })                       // already gone is fine
     await expect(P.discardDocument({ documentId: 'd2' })).rejects.toThrow('Not removed: the stage is complete')
     await P.discardDocument({ id: 'local-only' })                       // nothing stored: nothing to do
     expect(await P.listOrderDocuments('RTS-10049')).toEqual([{ documentId: 'd1', kind: 'examiner' }])
+  })
+
+  describe('a file over 25 MB goes in parts', () => {
+    const MB = 1024 * 1024, DOC = { documentId: 'd9', name: 'big.pdf', type: 'pdf', size: 30 * MB }
+    const big = new File([new Uint8Array(30 * MB)], 'big.pdf')
+    // -> the provider with an API that answers `on(method, path, how often asked)`, else as documentParts.js does
+    const withParts = async (on = () => null) => {
+      const log = [], asked = {}
+      const { P } = await signedIn({})
+      vi.stubGlobal('setTimeout', (fn) => { queueMicrotask(fn) })             // pauses between attempts
+      vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const u = new URL(url), path = u.pathname.replace(/^.*\/uploads\//, ''), step = path.replace(/^[^/]+\/?/, ''), key = `${init.method} ${step}`
+        asked[key] = (asked[key] || 0) + 1
+        log.push({ key, id: path.split('/')[0], q: Object.fromEntries(u.searchParams), size: init.body?.size })
+        const r = on(key, asked[key]) || (key === 'POST complete' ? [201, DOC] : [200, {}])
+        if (r instanceof Error) throw r
+        return new Response(JSON.stringify(r[1]), { status: r[0] })
+      }))
+      return { P, log, keys: () => log.map((l) => l.key) }
+    }
+    const PARTS = ['PUT parts/0', 'PUT parts/1', 'PUT parts/2', 'PUT parts/3']
+
+    test('8 MiB each with its checksum, then joined; progress counts all of it', async () => {
+      const { P, log, keys } = await withParts()
+      const seen = []
+      expect(await P.uploadDocument('RTS-1', big, 'supplementary', { onProgress: (n) => seen.push(n) })).toEqual({ ...DOC, url: null, path: null })
+      expect(keys()).toEqual([...PARTS, 'POST complete'])
+      expect(log.slice(0, 4).map((l) => l.size)).toEqual([8 * MB, 8 * MB, 8 * MB, 6 * MB])
+      expect(new Set(log.map((l) => l.id)).size).toBe(1)
+      expect(log[0].q).toEqual({ kind: 'supplementary', filename: 'big.pdf', size: String(30 * MB), sha256: '2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74' })
+      expect(seen.at(-1)).toBe(30 * MB)
+    })
+
+    test('a dropped connection, a passing fault and a damaged part are sent again; finishing is waited for', async () => {
+      const { P, keys } = await withParts((key, n) => (n > 1 ? null : key === 'PUT parts/0' ? new TypeError('dropped') : key === 'PUT parts/1' ? [503, { error: 'x' }]
+        : key === 'PUT parts/2' ? [400, { error: 'the part was damaged on the way; send it again' }] : key === 'POST complete' ? [409, { error: 'wait', finishing: true }] : null))
+      expect((await P.uploadDocument('RTS-1', big, 'client')).documentId).toBe('d9')
+      expect(keys()).toEqual(['PUT parts/0', 'PUT parts/0', 'PUT parts/1', 'PUT parts/1', 'PUT parts/2', 'PUT parts/2', 'PUT parts/3', 'POST complete', 'POST complete'])
+    })
+
+    test('a refusal ends it, with the reason, and removes the parts', async () => {
+      const { P, keys } = await withParts((key) => (key === 'PUT parts/1' ? [403, { error: 'you may not add this document to this order now' }] : null))
+      const resume = {}
+      await expect(P.uploadDocument('RTS-1', big, 'examiner', { resume })).rejects.toThrow('Not uploaded: you may not add this document to this order now.')
+      await Promise.resolve()
+      expect([keys(), resume.id]).toEqual([['PUT parts/0', 'PUT parts/1', 'DELETE '], null])
+    })
+
+    test('when the service stays away, sending it again continues the same upload; a lost last answer never makes a second one', async () => {
+      let down = true
+      const { P, log, keys } = await withParts((key) => (down && key === 'PUT parts/2' ? new TypeError('down') : null))
+      const resume = {}
+      await expect(P.uploadDocument('RTS-1', big, 'examiner', { resume })).rejects.toThrow(/could not be reached/)
+      expect(keys()).toEqual(['PUT parts/0', 'PUT parts/1', 'PUT parts/2', 'PUT parts/2', 'PUT parts/2', 'PUT parts/2'])
+      down = false; log.length = 0
+      expect((await P.uploadDocument('RTS-1', big, 'examiner', { resume })).documentId).toBe('d9')
+      expect(keys()).toEqual(['PUT parts/2', 'PUT parts/3', 'POST complete'])
+      const lost = await withParts((key, n) => (key === 'POST complete' && n <= 4 ? new TypeError('lost') : null)), again = {}
+      await expect(lost.P.uploadDocument('RTS-1', big, 'examiner', { resume: again })).rejects.toThrow(/could not be reached/)
+      expect((await lost.P.uploadDocument('RTS-1', big, 'examiner', { resume: again })).documentId).toBe('d9')
+      expect([lost.keys().filter((k) => k.startsWith('PUT')).length, new Set(lost.log.map((l) => l.id)).size]).toEqual([4, 1])
+    })
+
+    test('cancelled on the way: its parts go; cancelled while it was being stored: the document goes', async () => {
+      const stop = new AbortController()
+      const { P, keys } = await withParts((key) => { if (key === 'PUT parts/1') stop.abort(); return null })
+      await expect(P.uploadDocument('RTS-1', big, 'examiner', { signal: stop.signal, onProgress: () => { if (stop.signal.aborted) throw new Error('stop') } })).rejects.toThrow()
+      const late = new AbortController(), second = await withParts((key) => { if (key === 'POST complete') late.abort(); return null })
+      await expect(second.P.uploadDocument('RTS-1', big, 'examiner', { signal: late.signal })).rejects.toThrow('cancelled')
+      expect(second.keys().at(-1)).toMatch(/^DELETE/)
+      expect(keys()).toContain('DELETE ')
+    })
+  })
+
+  test('opening a document: text reads as it was written; a cut-off download is not shown', async () => {
+    let body = Uint8Array.from([0x43, 0x61, 0x66, 0xe9, 0x20, 0x96])
+    const { P } = await signedIn({})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } })))
+    const shown = [], alerts = [], win = { location: {}, document: { body: {} }, close: vi.fn() }
+    vi.stubGlobal('window', { open: () => win }); vi.stubGlobal('alert', (m) => alerts.push(m))
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { shown.push(b); return 'blob:x' })
+    await P.openDocument({ documentId: 'd1', name: 'n.txt', type: 'other', size: 6 })
+    expect([await shown[0].text(), shown[0].type]).toEqual(['Café –', 'text/plain;charset=utf-8'])
+    body = new TextEncoder().encode('Doña Ana')
+    await P.openDocument({ documentId: 'd1', name: 'n.txt', type: 'other' })   // an old reference has no size
+    expect(await shown[1].text()).toBe('Doña Ana')
+    await P.openDocument({ documentId: 'd1', name: 'big.pdf', type: 'pdf', size: 62914560 })
+    expect([shown.length, alerts, win.close.mock.calls.length]).toEqual([2, ['The document cannot be opened: the download was cut off. Try again.'], 1])
+    URL.createObjectURL.mockRestore()
   })
 
   test('the typing draft: read and saved through the API; a failed read throws instead of looking empty', async () => {
