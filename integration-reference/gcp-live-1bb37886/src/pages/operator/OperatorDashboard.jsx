@@ -264,6 +264,7 @@ function OperatorOrderPage() {
             ['Client file #', order.clientFileNo || '—'],
             ['Property', items.length > 1 ? `${items.length} properties — see sub-orders` : (order.workflow?.intake?.propertyAddress || '—')],
             ['Search Type', order.type], ['County', order.county], ['State', order.state],
+            ...[['Buyer', 'buyer'], ['Seller', 'seller'], ['Parcel No.', 'parcelNumberAPN']].map(([k, key]) => [k, order.workflow?.intake?.[key]]).filter(([, v]) => v),
             ['Priority', order.priority?.toUpperCase()], ['ETA', order.eta], ['Current stage', meta.label],
           ]} />
           <SubOrders order={order} />

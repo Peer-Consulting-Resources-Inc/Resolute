@@ -43,6 +43,7 @@ export function clientCreationOutcome(result, clients, company = '') {
   }
   return { select: null, tone: 'error', text: 'Company not created: unexpected answer from the service — nothing was confirmed.' }
 }
+const PARTY_MAX = 500
 const NOTE_TONE = { ok: ['#15803d', '#f0fdf4'], info: ['#1d4ed8', '#eff6ff'], warn: ['#b45309', '#fffbeb'], error: ['#b91c1c', '#fef2f2'] }
 
 export default function AdminPlaceOrder() {
@@ -55,7 +56,7 @@ export default function AdminPlaceOrder() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [f, setF] = useState({
-    state:'', county:'', address:'', type:'', priority:'normal', clientFileNo:'', notes:'',
+    state:'', county:'', address:'', seller:'', buyer:'', parcel:'', type:'', priority:'normal', clientFileNo:'', notes:'',
     contactName:'', email:'', phone:'', title:'', marketingOptIn:false, placedById:'',
   })
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
@@ -118,6 +119,7 @@ export default function AdminPlaceOrder() {
         intake: {
           source: 'web',   // placed through the portal; isPortalOrder — Admin confirms & prices
           propertyAddress: [f.address, stateName(f.state)].filter(Boolean).join(', '),
+          seller: f.seller.trim(), buyer: f.buyer.trim(), parcelNumberAPN: f.parcel.trim(),
           orderType: f.type.trim(), company,
           from: `${f.contactName} <${f.email}>`.trim(), role: f.title, specialInstructions: f.notes,
           placedBy, contactPhone: f.phone.trim() || null,
@@ -212,6 +214,15 @@ export default function AdminPlaceOrder() {
         <div>
           <Label>Property address<Opt>(optional)</Opt></Label>
           <input value={f.address} onChange={e => set('address', e.target.value)} placeholder="Street, city, ZIP" className="input-field text-sm" />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[['seller', 'Seller', 'Full name(s)'], ['buyer', 'Buyer', 'Full name(s)'], ['parcel', 'Parcel No.', 'Parcel / APN']].map(([key, label, hint]) => (
+            <div key={key}>
+              <Label>{label}<Opt>(optional)</Opt></Label>
+              <input value={f[key]} onChange={e => set(key, e.target.value)} aria-label={label} placeholder={hint} maxLength={PARTY_MAX} className="input-field text-sm" />
+            </div>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

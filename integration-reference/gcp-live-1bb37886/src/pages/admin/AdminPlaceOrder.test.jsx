@@ -36,6 +36,11 @@ describe('"+ New client…" in the Client list', () => {
     expect(out.indexOf('Harbor Title (CL02)')).toBeLessThan(out.indexOf('+ New client…'))
   })
 
+  it('has the optional Seller, Buyer and Parcel No. fields', () => {
+    const out = page()
+    for (const label of ['Seller', 'Buyer', 'Parcel No.']) expect(out).toContain(`aria-label="${label}"`)
+  })
+
   it('is not offered otherwise', () => {
     h.available = false
     expect(page()).not.toContain('New client')

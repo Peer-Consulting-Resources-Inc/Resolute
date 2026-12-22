@@ -11,7 +11,7 @@ import { useFulfillmentStore } from '../../../context/FulfillmentContext'
 import { displayClient, clientByName, hasStagePlan } from '../../../data/mockData'
 import { countyLabel, placeLine } from '../../../lib/counties'
 import {
-  completeness, titleVestingAuto, fmtDateTime, uid, unfilledClauses,
+  completeness, titleVestingAuto, fmtDateTime, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
 } from '../../../data/fulfillment'
 import { T, Label, TextInput, TextArea, DateInput, RoundBtn, AccentButton, GhostButton } from './ui'
 import DeedTabs from './DeedTabs'
@@ -335,7 +335,7 @@ function ImportControl({ order, set }) {
     const src = byOrder[pick]
     if (!src) return
     // Copy structured fields; leave files & meta intact.
-    set(d => ({
+    set(d => applyIntakePrefill(order, {
       ...d,
       meta: { ...d.meta, recordOwner: src.meta.recordOwner, productType: src.meta.productType, searchDate: src.meta.searchDate },
       parcels: src.parcels.map(p => ({ ...p, id: uid() })),
@@ -347,7 +347,7 @@ function ImportControl({ order, set }) {
       judgments: (src.judgments || []).map(x => ({ ...x, id: uid() })),
       namesSearched: (src.namesSearched || []).map(x => ({ ...x, id: uid() })),
       additionalInfo: (src.additionalInfo || []).map(x => ({ ...x, id: uid() })),
-      requirements: src.requirements.map(x => ({ ...x, id: uid() })),
+      requirements: importedRequirements(src),
       exceptions: src.exceptions.map(x => ({ ...x, id: uid() })),
     }))
   }
@@ -699,8 +699,8 @@ function ContextRail({ order, f, user }) {
           <div className="text-[12px] mt-0.5" style={{ color: T.faint }}>{placeLine(countyLabel(order.county, order.state), order.state)}</div>
           <Divider />
           <KV k="Purpose" v={f.meta.purpose} />
-          <KV k="Buyer" v={f.meta.buyer} />
-          <KV k="Seller" v={f.meta.seller} />
+          <KV k="Buyer" v={partyName(f.meta.buyer, order.workflow?.intake?.buyer)} />
+          <KV k="Seller" v={partyName(f.meta.seller, order.workflow?.intake?.seller)} />
           <KV k="Parcel ID" v={f.parcels.find(p => p.value)?.value || '—'} mono />
           <KV k="Underwriter" v={f.meta.underwriter} />
         </RailCard>
@@ -825,9 +825,9 @@ function OverviewTab({ order, f, user }) {
       </Card>
 
       <Card title="Parties">
-        <Row k="Buyer" v={m.buyer} />
+        <Row k="Buyer" v={partyName(m.buyer, intake.buyer)} />
         <Row k="Borrower" v={intake.borrowerName} />
-        <Row k="Seller" v={m.seller} />
+        <Row k="Seller" v={partyName(m.seller, intake.seller)} />
         <Row k="Underwriter" v={m.underwriter} />
       </Card>
 

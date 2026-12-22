@@ -2,7 +2,7 @@
 // except for the changes listed here -- each one asked for.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { hydrateFulfillment, makeDefaultFulfillment, mortgageClause, titleVestingAuto, vestingText } from './fulfillment'
+import { completeness, hydrateFulfillment, importedRequirements, makeDefaultFulfillment, mortgageClause, titleVestingAuto, vestingText } from './fulfillment'
 import { buildCommitmentHtml } from '../components/CommitmentDocument'
 import { commitmentDocDefinition } from '../lib/commitmentPdf'
 import { SAVED_ORDER, SAVED_DRAFT, printedHtml, printedPdf } from '../test/savedDraft'
@@ -48,4 +48,60 @@ describe('an order without a county or state', () => {
 it('clauses name a parish or an independent city as one', () => {
   expect(mortgageClause({ county: 'Orleans' }, 'LA')).toContain('official records of Orleans Parish Register of Deeds')
   expect(titleVestingAuto({ grantee: 'A' }, 'Alexandria', 'VA')).toContain('recorded with City of Alexandria Register of Deeds')
+})
+
+describe('seller, buyer and parcel given with the order', () => {
+  const given = { seller: ' Sam  Seller ', buyer: 'Bea Buyer', parcelNumberAPN: '99-1' }
+  const withIntake = (intake, over = {}) => ({ ...SAVED_ORDER, workflow: { ...SAVED_ORDER.workflow, intake }, ...over })
+  const deedText = (f) => f.requirements.find(r => /^Documents satisfactory/.test(r.text)).text.split('\n')[1].trim()
+  const anon = (f) => JSON.parse(JSON.stringify(f, (k, v) => (k === 'id' ? 0 : v)))
+  const untouched = (order) => makeDefaultFulfillment({ ...order, workflow: SAVED_ORDER.workflow })     // what the previous release saved on first opening
+
+  it('fill a new commitment', () => {
+    const f = makeDefaultFulfillment(withIntake(given))
+    expect(deedText(f)).toBe('Duly authorized and executed Deed from Sam Seller to Bea Buyer to be executed and recorded at closing.')
+    expect([f.meta.seller, f.meta.buyer, f.parcels.map(p => p.value)]).toEqual(['Sam Seller', 'Bea Buyer', ['99-1']])
+  })
+  it('fill a draft saved before with the default wording, keeping its rows', () => {
+    const order = withIntake(given), draft = untouched(order), copy = structuredClone(draft)
+    const f = hydrateFulfillment(order, draft)
+    expect(anon(f)).toEqual(anon(makeDefaultFulfillment(order)))
+    expect([f.parcels[0].id, f.requirements.map(r => r.id)]).toEqual([draft.parcels[0].id, draft.requirements.map(r => r.id)])
+    expect(draft).toEqual(copy)
+    expect(hydrateFulfillment(order, structuredClone(f))).toEqual(f)
+  })
+  it('never replace what was typed', () => {
+    const typed = structuredClone(SAVED_DRAFT)
+    typed.meta.buyer = 'Typed Buyer'; typed.requirements[1].text = typed.requirements[1].text.replace('the Seller of record', 'Typed Seller')
+    expect(hydrateFulfillment(withIntake(given), typed)).toEqual({ ...typed, meta: { ...typed.meta, seller: 'Sam Seller' } })
+    const f = hydrateFulfillment(withIntake(given), SAVED_DRAFT)
+    expect(f.parcels).toEqual(SAVED_DRAFT.parcels)
+  })
+  it('fill one side when only one is known, and the other later', () => {
+    const f = hydrateFulfillment(withIntake({ buyer: 'Bea Buyer', seller: null }), untouched(SAVED_ORDER))
+    expect(deedText(f)).toContain('Deed from the Seller of record to Bea Buyer')
+    expect(deedText(hydrateFulfillment(withIntake(given), f))).toContain('Deed from Sam Seller to Bea Buyer')
+  })
+  it('give a combined order one row per parcel', () => {
+    const f = makeDefaultFulfillment(withIntake({ parcelNumberAPN: 'A', lineItems: [{ n: 1, parcelId: 'A' }, { n: 2, parcelId: null }, { n: 3, parcelId: 'C' }] }))
+    expect(f.parcels.map(p => p.value)).toEqual(['A', 'C'])
+  })
+  it('change nothing when none is given, or once typing is complete -- and apply again after a rejection', () => {
+    const draft = untouched(SAVED_ORDER)
+    for (const intake of [undefined, {}, { buyer: '', seller: null, parcelNumberAPN: null }]) expect(hydrateFulfillment(withIntake(intake), draft)).toEqual(draft)
+    const done = withIntake(given, { completedDates: { typer: '2026-12-04' } })
+    expect(hydrateFulfillment(done, draft)).toEqual(draft)
+    expect(deedText(hydrateFulfillment({ ...done, completedDates: {} }, draft))).toContain('Sam Seller')
+  })
+  it('do not travel to another order by Import', () => {
+    const src = makeDefaultFulfillment(withIntake(given))
+    const copied = importedRequirements(src)
+    expect(JSON.stringify(copied)).not.toMatch(/Sam Seller|Bea Buyer/)
+    expect(anon(copied)).toEqual(anon(untouched(SAVED_ORDER).requirements))
+    expect(anon(importedRequirements(SAVED_DRAFT))).toEqual(anon(SAVED_DRAFT.requirements))
+  })
+})
+
+it('completeness survives a parcel row without text', () => {
+  expect(completeness({ parcels: [{ id: 'x', value: null }, { id: 'y' }] }).items[0].done).toBe(false)
 })

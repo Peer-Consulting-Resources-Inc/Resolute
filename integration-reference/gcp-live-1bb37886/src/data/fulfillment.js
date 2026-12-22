@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { countyLabel, placeLine } from '../lib/counties'
+import { lineItemsOf } from './mockData'
 
 export const uid = () => Math.random().toString(36).slice(2, 9)
 
@@ -225,8 +226,16 @@ export const unfilledClauses = (f) => [
   ...(f?.exceptions   || []).map(it => ({ it, resolve: exceptionText,   part: 'Exception' })),
 ].filter(({ it, resolve }) => clauseHasContent(it) && hasToken(resolve(it)))
 
+// Who the parties are until an order says otherwise.
+const NO_BUYER = 'the Proposed Insured'
+const NO_SELLER = 'the Seller of record'
+const deedRequirementText = (seller, buyer) =>
+  'Documents satisfactory to the Company that convey the Title or create the Mortgage to be insured ' +
+  'must be properly authorized, executed, delivered, and recorded in the Public Records.\n' +
+  `    Duly authorized and executed Deed from ${seller} to ${buyer} to be executed and recorded at closing.`
+
 // ── Default seeds (Schedule B-I / B-II, paraphrased per spec) ────────────────
-function defaultRequirements({ buyer, seller, county }) {
+function defaultRequirements(county) {
   return [
     { id: uid(), kind: 'text', text:
       'The Proposed Insured must notify the Company in writing of any party not referred to in this ' +
@@ -234,10 +243,7 @@ function defaultRequirements({ buyer, seller, county }) {
       'make additional Requirements or Exceptions.' },
     { id: uid(), kind: 'text', text: 'Pay the agreed amount for the estate or interest to be insured.' },
     { id: uid(), kind: 'text', text: 'Pay the premiums, fees, and charges for the Policy to the Company.' },
-    { id: uid(), kind: 'text', text:
-      'Documents satisfactory to the Company that convey the Title or create the Mortgage to be insured ' +
-      'must be properly authorized, executed, delivered, and recorded in the Public Records.\n' +
-      `    Duly authorized and executed Deed from ${seller} to ${buyer} to be executed and recorded at closing.` },
+    { id: uid(), kind: 'text', text: deedRequirementText(NO_SELLER, NO_BUYER) },
     { id: uid(), kind: 'mortgage', lien: emptyLien(county), overridden: false, overrideText: '' },
     { id: uid(), kind: 'text', text:
       `Release of the Lis Pendens filed on ${tok('date')} as in No. ${tok('number')} at or before closing.` },
@@ -264,13 +270,11 @@ const parcelIn = (county, state) => {
 // ── Top-level fulfillment factory ────────────────────────────────────────────
 export function makeDefaultFulfillment(order = {}) {
   const county = order.county || ''
-  const buyer  = 'the Proposed Insured'
-  const seller = 'the Seller of record'
-  return {
+  return applyIntakePrefill(order, {
     meta: {
       address:       order.address || parcelIn(county, order.state),
       purpose:       'Purchase / New Loan',
-      buyer, seller,
+      buyer: NO_BUYER, seller: NO_SELLER,
       parcelId:      '',
       underwriter:   'Old Republic National Title',
       county,
@@ -293,7 +297,7 @@ export function makeDefaultFulfillment(order = {}) {
     estateType: 'Fee Simple',
     titleSearchDoc: null,
     supplementaryDocs: [],
-    requirements: defaultRequirements({ buyer, seller, county }),
+    requirements: defaultRequirements(county),
     requirementsNone: false,
     exceptions: defaultExceptions(),
     exceptionsNone: false,
@@ -313,7 +317,42 @@ export function makeDefaultFulfillment(order = {}) {
       additionalCosts: [],
       chargeOnCancel: false,
     },
+  })
+}
+
+// The buyer, seller and parcel numbers given with the order fill the places
+// nobody has typed in: the default wording and blank parcel rows, matched
+// exactly. Anything typed stays, and a commitment whose typing is complete is
+// never changed. Nothing is written by loading; the values are saved with the
+// next edit, and give the same result on every load until then.
+export function applyIntakePrefill(order, f) {
+  if (order.completedDates?.typer) return f
+  const intake = order.workflow?.intake || {}
+  const text = (s) => (typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\s+/g, ' ').trim() : '')
+  const buyer = text(intake.buyer), seller = text(intake.seller)
+  const items = lineItemsOf(order)
+  const parcels = (items.length > 1 ? items.map(p => text(p?.parcelId)) : [text(intake.parcelNumberAPN)]).filter(Boolean)
+  const out = { ...f }
+  if (buyer || seller) {
+    const sentence = deedRequirementText(seller || NO_SELLER, buyer || NO_BUYER)
+    const generated = [NO_SELLER, seller].flatMap(s => [NO_BUYER, buyer].map(b => deedRequirementText(s, b)))
+    out.meta = { ...f.meta, buyer: partyName(f.meta?.buyer, buyer), seller: partyName(f.meta?.seller, seller) }
+    if (Array.isArray(f.requirements)) {
+      out.requirements = f.requirements.map(r => (r?.kind === 'text' && !r.overridden && generated.includes(r.text) ? { ...r, text: sentence } : r))
+    }
   }
+  if (parcels.length && Array.isArray(f.parcels) && !f.parcels.some(p => text(p?.value))) {
+    out.parcels = parcels.map((value, i) => ({ id: f.parcels[i]?.id || uid(), value }))
+  }
+  return out
+}
+/** A party as saved, or as given with the order while the draft names nobody. */
+export const partyName = (saved, given) => ((saved === NO_BUYER || saved === NO_SELLER) && given ? given : saved)
+
+// Requirements copied from another order: its parties are not this order's.
+export const importedRequirements = (src) => {
+  const theirs = [NO_SELLER, src.meta?.seller].flatMap(s => [NO_BUYER, src.meta?.buyer].map(b => deedRequirementText(s, b)))
+  return src.requirements.map(r => ({ ...r, id: uid(), ...(theirs.includes(r.text) && { text: deedRequirementText(NO_SELLER, NO_BUYER) }) }))
 }
 
 // Merge a stored row over the default shape.
@@ -340,7 +379,7 @@ export function hydrateFulfillment(order = {}, stored) {
     const plain = (x) => x && typeof x === 'object' && !Array.isArray(x)
     if (plain(d) && plain(s)) out[k] = { ...d, ...s }
   }
-  return withoutInventedPlace(order, out)
+  return applyIntakePrefill(order, withoutInventedPlace(order, out))
 }
 
 // An order without a county or state used to be given 'Greenville' and 'SC', and
@@ -369,7 +408,7 @@ export function completeness(f) {
   const vest = f.deeds?.[0] || {}
   const vestText = f.titleVesting?.isAuto ? titleVestingAuto(vest, f.meta?.county, f.meta?.state) : f.titleVesting?.text
   const items = [
-    { key: 'parcels',     label: 'Parcel IDs',            done: (f.parcels || []).some(p => p.value.trim()) },
+    { key: 'parcels',     label: 'Parcel IDs',            done: (f.parcels || []).some(p => String(p?.value ?? '').trim()) },
     { key: 'effective',   label: 'Search Effective Date', done: !!f.searchEffectiveAt },
     { key: 'deeds',       label: 'Deeds',                 done: !!(vest.grantor?.trim() && vest.grantee?.trim()) },
     { key: 'vesting',     label: 'Title Vesting',         done: !!(vestText && vestText.trim()) },
