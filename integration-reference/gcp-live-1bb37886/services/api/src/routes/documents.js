@@ -6,6 +6,7 @@
 //   GET    /api/documents/:docId                       -> document metadata
 //   GET    /api/documents/:docId/content               -> the file (attachment, nosniff)
 //   DELETE /api/documents/:docId                       -> { id, status: 'deleted' }
+// A file over 25 MB is sent in parts instead (documentParts.js).
 // An upload is recorded 'uploading' before a byte is stored and 'stored' only
 // after the object exists, so a failure anywhere is never reported as success
 // and every leftover object is named by a 'uploading' / 'failed' / 'deleting'
@@ -20,19 +21,21 @@ import { getOrder } from '../repositories/orders.js'
 import { toAppDocument } from '../mappers.js'
 import { StorageMissing } from '../storage.js'
 import {
-  FileRejected, MAX_DOCUMENT_BYTES, HEAD_BYTES, cleanFilename, expectedType, checkHead, wordMarkers, contentDisposition,
+  FileRejected, MAX_DOCUMENT_BYTES, HEAD_BYTES, cleanFilename, expectedType, checkHead, contentCheck, contentDisposition, downloadType,
 } from '../fileCheck.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+// Cloud Run refuses a response over 32 MiB that announces its length; without one
+// it is streamed in chunks, which has no such limit.
+const MAX_ANNOUNCED_BYTES = 30 * 1024 * 1024
 const NOT_FOUND = 'not found'
 // Logged with the error's code only: storage and database messages can carry
 // bucket or server details, and no document byte is ever logged.
-const log = (what, err) => console.error(`[documents] ${what}:`, (err && (err.code || err.name)) || 'unknown')
+export const log = (what, err) => console.error(`[documents] ${what}:`, (err && (err.code || err.name)) || 'unknown')
 
 // The database's refusals, in the caller's terms. Hidden and absent are one 404.
 const REFUSALS = { P0002: 404, 42501: 403, 22023: 400, 55000: 409 }
-function refusalOf(err) {
+export function refusalOf(err) {
   if (err instanceof FileRejected) return [err.status, err.message]
   const status = err && REFUSALS[err.code]
   if (!status) return null
@@ -44,7 +47,7 @@ function refusalOf(err) {
 // Answer at once without storing the rest of the body. Node reads and discards
 // whatever the client is still sending once the response is out, so the browser
 // gets the reason rather than a reset; the connection is not reused.
-function refuse(req, res, status, error) {
+export function refuse(req, res, status, error) {
   res.set('Cache-Control', 'no-store')
   if (!req.complete) res.set('Connection', 'close')
   if (!res.headersSent) res.status(status).json({ error })
@@ -120,18 +123,18 @@ export function documentsRouter(storage) {
 
     // 3. Stream to storage: counted, hashed, size-limited, never overwriting.
     const hash = createHash('sha256')
-    const word = type === DOCX ? wordMarkers() : null
+    const content = contentCheck(type)
     let size = 0
     const checker = new Transform({
       transform(chunk, _enc, cb) {
         size += chunk.length
         if (size > MAX_DOCUMENT_BYTES) return cb(new FileRejected(413, 'the file is larger than 25 MB'))
         hash.update(chunk)
-        if (word) word.feed(chunk)
+        try { content.feed(chunk) } catch (err) { return cb(err) }
         return cb(null, chunk)
       },
       flush(cb) {
-        if (word && !word.complete()) return cb(new FileRejected(415, 'the file content does not match its type (not a Word document)'))
+        try { content.finish() } catch (err) { return cb(err) }
         return cb()
       },
     })
@@ -236,8 +239,8 @@ export function documentsRouter(storage) {
       return res.status(502).json({ error: 'the stored file does not match its record; it cannot be downloaded' })
     }
     res.status(200).set({
-      'Content-Type': row.content_type,
-      'Content-Length': String(object.size),
+      'Content-Type': downloadType(row.content_type),
+      ...(object.size <= MAX_ANNOUNCED_BYTES ? { 'Content-Length': String(object.size) } : {}),
       'Content-Disposition': contentDisposition(row.filename),
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",

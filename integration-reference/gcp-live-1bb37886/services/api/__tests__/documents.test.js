@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { Readable, Writable } from 'node:stream'
 import {
   FileRejected, MAX_DOCUMENT_BYTES, cleanFilename, expectedType, sniffType, checkHead, wordMarkers, contentDisposition,
+  contentCheck, downloadType, maxBytesFor,
 } from '../src/fileCheck.js'
 import { gcsStorage, StorageMissing } from '../src/storage.js'
 import { toAppDocument } from '../src/mappers.js'
@@ -50,6 +51,30 @@ test('signatures: the first bytes must prove the type; renamed files and HTML ar
   rejects(() => checkHead(ZIP, 'application/pdf'), 415)
   rejects(() => checkHead(Buffer.alloc(0), 'application/pdf'), 400, /empty/)
   assert.equal(MAX_DOCUMENT_BYTES, 25 * 1024 * 1024)
+})
+
+test('plain text: order documents only; anything binary named .txt is refused', () => {
+  for (const kind of ['client', 'screener', 'examiner', 'title_search', 'supplementary']) assert.equal(expectedType(kind, 'Notes.TXT'), 'text/plain')
+  rejects(() => expectedType('message', 'notes.txt'), 415, /only PDF, Word \(\.doc, \.docx\) or image/)
+  rejects(() => expectedType('check', 'notes.txt'), 415)
+  rejects(() => expectedType('commitment', 'notes.txt'), 415)
+  const read = (...chunks) => { checkHead(chunks[0], 'text/plain'); const c = contentCheck('text/plain'); chunks.forEach((x) => c.feed(x)); c.finish() }
+  read(Buffer.from('BOOK 10, PAGE 20\r\nDoña Ana – 1/2 int.\r\n'))
+  read(Buffer.from([0x44, 0x6f, 0xf1, 0x61]))                                             // Windows-1252, not UTF-8
+  read(Buffer.from([0xff, 0xfe, 0x41, 0x00]), Buffer.from([0x42, 0x00]))                  // Notepad "Unicode"
+  read(Buffer.from([0xfe]), Buffer.from([0xff, 0x00, 0x41]))                              // its mark split across chunks
+  rejects(() => read(PDF), 415, /not a plain text file/)
+  rejects(() => read(ZIP), 415)
+  rejects(() => read(Buffer.from('MZ\x90\x00\x03\x00', 'latin1')), 415)
+  rejects(() => read(Buffer.from('looks fine at first'), Buffer.from([0x20, 0x00])), 415)   // binary further on
+  rejects(() => read(Buffer.alloc(0)), 400, /empty/)
+  assert.equal(downloadType('text/plain'), 'text/plain; charset=utf-8')
+  assert.equal(downloadType('application/pdf'), 'application/pdf')
+})
+
+test('size per kind: 100 MB for order documents; messages, check scans and the commitment keep 25 MB', () => {
+  for (const kind of ['client', 'screener', 'examiner', 'title_search', 'supplementary']) assert.equal(maxBytesFor(kind), 104857600)
+  for (const kind of ['message', 'check', 'commitment', 'other']) assert.equal(maxBytesFor(kind), 26214400)
 })
 
 test('a .docx must carry the Word package entries -- found across chunk boundaries', () => {
@@ -106,6 +131,50 @@ test('storage adapter: private, never-overwriting single-request writes; reads r
   assert.deepEqual(lib.calls.at(-1), ['delete', 'orders/ZT-1/abc', { ignoreNotFound: true }])
   assert.equal(lib.calls.filter((c) => c[0] === 'bucket').length, 1)       // one client, created on first use
   assert.throws(() => gcsStorage(''), /bucket name is required/)
+})
+
+test('storage adapter: parts are joined by generation into a new attachment, and removed for good, old versions included', async () => {
+  const calls = []
+  const at = (name, generation, timeCreated) => ({ name, metadata: { size: '3', generation, timeCreated } })
+  let files = [at('uploads/u/x/part-00001', 12, '2026-12-22T10:00:01Z'), at('uploads/u/x/part-00000', 11, '2026-12-22T10:00:00Z')]
+  const taken = new Set()
+  class Storage {
+    bucket() {
+      return {
+        getFiles: async (q) => { calls.push(['list', q]); return [files] },
+        file: (name, opts) => ({
+          request: (o, cb) => { calls.push(['request', name, o]); cb(taken.has(name) ? Object.assign(new Error('x'), { code: 412 }) : null); taken.add(name) },
+          delete: async (o) => { calls.push(['delete', name, opts, o]) },
+          save: async (text, o) => { calls.push(['save', name, text, o]); if (taken.has(name)) throw Object.assign(new Error('x'), { code: 412 }); taken.add(name) },
+          download: async () => { if (!taken.has(name)) throw Object.assign(new Error('x'), { code: 404 }); return [Buffer.from('id')] },
+        }),
+      }
+    }
+  }
+  const s = gcsStorage('zt-private-bucket', async () => ({ Storage }))
+  const parts = await s.list('uploads/u/x/')
+  assert.deepEqual(parts.map((p) => [p.name, p.size, p.generation]), [['uploads/u/x/part-00000', 3, '11'], ['uploads/u/x/part-00001', 3, '12']])
+  await s.compose('orders/ZT-1/abc', 'text/plain', parts)
+  assert.deepEqual(calls.at(-1), ['request', 'orders/ZT-1/abc', { method: 'POST', uri: '/compose', qs: { ifGenerationMatch: 0 }, json: {
+    destination: { contentType: 'text/plain', contentDisposition: 'attachment', cacheControl: 'private, no-store' },
+    sourceObjects: [{ name: 'uploads/u/x/part-00000', generation: '11' }, { name: 'uploads/u/x/part-00001', generation: '12' }] } }])
+  await assert.rejects(s.compose('orders/ZT-1/abc', 'text/plain', parts), (e) => e.code === 412)          // never over a document
+  assert.equal(await s.mark('uploads/u/x/claim', ''), true)
+  assert.equal(await s.mark('uploads/u/x/claim', ''), false)
+  assert.equal(await s.readMark('uploads/u/x/claim'), 'id')
+  assert.equal(await s.readMark('uploads/u/x/done'), null)
+  calls.length = 0
+  assert.equal(await s.purge('uploads/u/x/', { keep: (n) => n.endsWith('0'), before: Date.parse('2026-12-23T00:00:00Z') }), 1)
+  assert.deepEqual(calls, [['list', { prefix: 'uploads/u/x/', versions: true }], ['delete', 'uploads/u/x/part-00001', { generation: 12 }, { ignoreNotFound: true }]])
+  assert.equal(await s.purge('uploads/u/x/', { before: Date.parse('2026-12-22T10:00:01Z') }), 1)          // only what is older
+})
+
+test('a document says whether the caller added it, when the query knows', () => {
+  const row = { id: 'u1', order_id: 'RTS-1', kind: 'client', filename: 'n.txt', content_type: 'text/plain', size_bytes: '4', stored_at: null }
+  assert.equal(toAppDocument({ ...row, mine: true }).mine, true)
+  assert.equal(toAppDocument({ ...row, mine: false }).mine, false)
+  assert.equal('mine' in toAppDocument(row), false)
+  assert.equal(toAppDocument(row).type, 'other')                    // as document_ref() names it in the database
 })
 
 test('a document as the app sees it: no object name, checksum or uploader', () => {

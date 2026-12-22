@@ -79,7 +79,8 @@ export function toAdminUser(r) {
 
 // Stored document row -> the app's document reference (the shape the portal's
 // upload components and order workflows carry: id, name, type, size, status),
-// plus its kind and order. Never the storage object name or checksum.
+// plus its kind and order, and whether the caller added it (only its uploader or
+// an admin may remove it). Never the storage object name, checksum or uploader.
 const DOC_KIND = { 'application/pdf': 'pdf', 'application/msword': 'word',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'word' }
 export function toAppDocument(r) {
@@ -94,6 +95,7 @@ export function toAppDocument(r) {
     size: Number(r.size_bytes),
     status: 'done',
     uploadedAt: r.stored_at || null,
+    ...(typeof r.mine === 'boolean' ? { mine: r.mine } : {}),
   }
 }
 

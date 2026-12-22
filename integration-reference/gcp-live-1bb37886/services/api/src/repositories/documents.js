@@ -6,6 +6,7 @@
 // are the same empty answer.
 
 const COLUMNS = `d.id::text as id, d.order_id, d.kind, d.filename, d.content_type, d.size_bytes, d.object_name,
+       d.uploaded_by = auth.uid() as mine,
        to_char(d.stored_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as stored_at`
 
 export async function beginUpload(client, orderId, kind, filename, contentType) {
@@ -14,6 +15,17 @@ export async function beginUpload(client, orderId, kind, filename, contentType) 
     [orderId, kind, filename, contentType],
   )
   return { id: rows[0].id, objectName: rows[0].object_name }
+}
+
+// May the caller add this document to this order now? Asks the same function,
+// then rolls the answer back: nothing is recorded.
+const ALLOWED = Symbol('allowed')
+export async function assertMayUpload(user, withUserClaims, ...upload) {
+  try {
+    await withUserClaims(user, async (c) => { await beginUpload(c, ...upload); throw ALLOWED })
+  } catch (err) {
+    if (err !== ALLOWED) throw err
+  }
 }
 
 export async function finishUpload(client, id, size, sha256, contentType) {

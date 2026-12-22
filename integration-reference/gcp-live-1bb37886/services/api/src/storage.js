@@ -10,6 +10,9 @@
 
 export class StorageMissing extends Error {}
 
+// How every document object is stored: an attachment that is never cached.
+const asDocument = (contentType) => ({ contentType, contentDisposition: 'attachment', cacheControl: 'private, no-store' })
+
 export function gcsStorage(bucketName, load = () => import('@google-cloud/storage')) {
   if (!bucketName) throw new Error('gcsStorage: a bucket name is required')
   let bucketPromise = null
@@ -27,7 +30,7 @@ export function gcsStorage(bucketName, load = () => import('@google-cloud/storag
       return (await bucket()).file(name).createWriteStream({
         resumable: false,
         contentType,
-        metadata: { contentType, contentDisposition: 'attachment', cacheControl: 'private, no-store' },
+        metadata: asDocument(contentType),
         preconditionOpts: { ifGenerationMatch: 0 },
       })
     },
@@ -45,6 +48,58 @@ export function gcsStorage(bucketName, load = () => import('@google-cloud/storag
     },
     async remove(name) {
       await (await bucket()).file(name).delete({ ignoreNotFound: true })
+    },
+
+    // ── Uploads in parts (routes/documentParts.js) ─────────────────────────────
+    // One part. A part sent again replaces the first copy.
+    async partWriter(name) {
+      return (await bucket()).file(name).createWriteStream({ resumable: false, contentType: 'application/octet-stream' })
+    },
+    // The live objects under a prefix, by name.
+    async list(prefix) {
+      const [files] = await (await bucket()).getFiles({ prefix })
+      return files
+        .map((f) => ({ name: f.name, size: Number(f.metadata.size), generation: String(f.metadata.generation), created: Date.parse(f.metadata.timeCreated) }))
+        .sort((a, b) => (a.name < b.name ? -1 : 1))
+    },
+    // Join exactly these generations, in order, into a NEW document object. The
+    // library's own combine() would drop the attachment and cache settings.
+    async compose(name, contentType, parts) {
+      const file = (await bucket()).file(name)
+      await new Promise((resolve, reject) => {
+        file.request({
+          method: 'POST', uri: '/compose', qs: { ifGenerationMatch: 0 },
+          json: { destination: asDocument(contentType), sourceObjects: parts.map((p) => ({ name: p.name, generation: p.generation })) },
+        }, (err) => (err ? reject(err) : resolve()))
+      })
+    },
+    // Remove what is under a prefix for good: every version, each by its
+    // generation (the bucket is versioned, so a plain delete keeps a copy).
+    // `keep` spares names; `before` spares what was created since.
+    async purge(prefix, { keep = () => false, before = Infinity } = {}) {
+      const b = await bucket()
+      const [files] = await b.getFiles({ prefix, versions: true })
+      const gone = files.filter((f) => !keep(f.name) && !(Date.parse(f.metadata.timeCreated) >= before))
+      await Promise.all(gone.map((f) => b.file(f.name, { generation: f.metadata.generation }).delete({ ignoreNotFound: true })))
+      return gone.length
+    },
+    // A small marker object: true if created, false if it was already there.
+    async mark(name, text) {
+      try {
+        await (await bucket()).file(name).save(text, { resumable: false, contentType: 'text/plain', preconditionOpts: { ifGenerationMatch: 0 } })
+        return true
+      } catch (err) {
+        if (err && Number(err.code) === 412) return false
+        throw err
+      }
+    },
+    async readMark(name) {
+      try {
+        return (await (await bucket()).file(name).download())[0].toString('utf8')
+      } catch (err) {
+        if (err && Number(err.code) === 404) return null
+        throw err
+      }
     },
     // Start-up check (index.js): the bucket exists and these credentials may
     // list it -- one object at most, with the permission the API already

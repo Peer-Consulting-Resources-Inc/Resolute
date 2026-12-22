@@ -7,6 +7,7 @@ import { meRouter } from './routes/me.js'
 import { adminUsersRouter } from './routes/adminUsers.js'
 import { profilesRouter, clientsRouter } from './routes/directory.js'
 import { documentsRouter } from './routes/documents.js'
+import { documentPartsRouter } from './routes/documentParts.js'
 import { fulfillmentRouter } from './routes/fulfillment.js'
 import { messagesRouter } from './routes/messages.js'
 import { activityRouter } from './routes/activity.js'
@@ -55,6 +56,7 @@ export function createServer({ storage = config.documentsBucket ? gcsStorage(con
   app.use('/api/orders', fulfillmentRouter)
   app.use('/api/orders', paymentsRouter)
   app.use('/api', documentsRouter(storage))
+  app.use('/api', documentPartsRouter(storage))            // files over 25 MB, in parts
   app.use('/api/messages', messagesRouter)
   app.use('/api', activityRouter)
   app.use('/api/notifications', notificationsRouter)
