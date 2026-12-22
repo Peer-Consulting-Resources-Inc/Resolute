@@ -61,6 +61,30 @@ failing statement stops the bootstrap with a nonzero exit.
 `verify_bootstrap.sql` then confirms the stub is gone, the application tables
 and core guards exist, and every public table has RLS enabled.
 
+**The live database** never takes a whole file again: it takes the guarded
+migrations in `gcp/migrations/`, one at a time. `20261222000000` (order
+documents: plain text, 100 MB) comes with a read-only check and a rollback of the
+same name in `gcp/checks/` and `gcp/rollback/`. From the repository root, with
+`PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE` set and a user who is a member of
+the role that owns `public.order_documents`:
+
+```bash
+T=integration-reference/gcp-live-1bb37886/gcp; N=20261222000000_document_types_and_sizes.sql
+psql -X -v phase=before -f $T/checks/$N                                   # note FINGERPRINT=...
+gcp/migrate.sh --app-user <api login> $T/migrations/$N                    # dry run, rolled back
+CONFIRM_DATABASE=$PGDATABASE RESOLUTE_CHANGE_APPROVAL=<reference> \
+  gcp/migrate.sh --apply --app-user <api login> $T/migrations/$N
+psql -X -v phase=after -v before='<fingerprint>' -f $T/checks/$N          # CHECK_RESULT=PASS
+```
+
+`migrate.sh` brackets every run with the fee migration's preflight, which this one
+does not need. Without it, `psql -X -f $T/migrations/$N` is the dry run and
+`psql -X -v apply=true -v confirm_db=$PGDATABASE -f $T/migrations/$N` applies; the
+rollback file takes the same two forms (then check with `phase=rolledback`).
+The migration refuses a database whose two functions or two checks differ from the
+live ones, one it was already applied to, and one bootstrapped from this
+`02_post_migrate.sql`, which already carries the new limits.
+
 ## What was actually verified
 
 On PostgreSQL 15 (the live instance's major version), fresh databases, run both

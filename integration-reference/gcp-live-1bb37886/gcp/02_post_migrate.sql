@@ -662,8 +662,8 @@ create table if not exists public.order_documents (
   content_type text not null
                check (content_type in ('application/pdf', 'application/msword',
                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                 'image/jpeg', 'image/png', 'image/tiff')),
-  size_bytes   bigint check (size_bytes between 1 and 26214400),
+                 'image/jpeg', 'image/png', 'image/tiff', 'text/plain')),
+  size_bytes   bigint check (size_bytes between 1 and 104857600),
   sha256       text check (sha256 ~ '^[0-9a-f]{64}$'),
   status       text not null default 'uploading'
                check (status in ('uploading', 'stored', 'failed', 'deleting', 'deleted')),
@@ -677,6 +677,17 @@ create table if not exists public.order_documents (
     check (status not in ('stored', 'deleting', 'deleted') or (size_bytes is not null and sha256 is not null and stored_at is not null))
 );
 create index if not exists order_documents_order_idx on public.order_documents (order_id, kind) where status = 'stored';
+-- Plain text and 100 MB for order documents (which kinds: document_type_allowed,
+-- document_finish_upload). Restated for a database created with the first limits;
+-- resolute_live takes them from gcp/migrations/20261222000000.
+alter table public.order_documents
+  drop constraint if exists order_documents_content_type_check,
+  drop constraint if exists order_documents_size_bytes_check,
+  add constraint order_documents_content_type_check
+    check (content_type in ('application/pdf', 'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/jpeg', 'image/png', 'image/tiff', 'text/plain')),
+  add constraint order_documents_size_bytes_check check (size_bytes between 1 and 104857600);
 -- 'check': the scan of a client's check, for its payment report (section 12).
 alter table public.order_documents drop constraint if exists order_documents_kind_check;
 alter table public.order_documents add constraint order_documents_kind_check
@@ -875,7 +886,11 @@ begin
   if p_content_type is distinct from v_doc.content_type then
     raise exception 'documents: the file type does not match the upload' using errcode = '22023';
   end if;
-  if p_size is null or p_size < 1 or p_size > 26214400 or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then
+  -- order documents may be up to 100 MB; message attachments, check scans and the commitment 25 MB
+  if p_size is null or p_size < 1
+     or p_size > (case when v_doc.kind in ('client', 'screener', 'examiner', 'title_search', 'supplementary')
+                       then 104857600 else 26214400 end)
+     or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then
     raise exception 'documents: invalid size or checksum' using errcode = '22023';
   end if;
   -- Re-decide the authority at completion: the order may have moved on.
@@ -3321,6 +3336,8 @@ as $fn$
   select coalesce(case
     when p_kind = 'commitment' then p_content_type = 'application/pdf'
     when p_kind = 'check' then p_content_type in ('application/pdf', 'image/jpeg', 'image/png', 'image/tiff')
+    -- plain text: order documents only, never a message attachment, check scan or the commitment
+    when p_content_type = 'text/plain' then p_kind in ('client', 'screener', 'examiner', 'title_search', 'supplementary')
     when p_kind in ('client', 'message') then p_content_type in ('application/pdf', 'application/msword',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/jpeg', 'image/png', 'image/tiff')
     when p_kind in ('screener', 'examiner', 'title_search', 'supplementary') then p_content_type in ('application/pdf',
