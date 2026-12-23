@@ -13,6 +13,7 @@ const CHANGES = [   // [printed before, printed now]
   ['Assessment & Tax Information\nAssessed Land40000\nAssessed Building160000\nTotal Assessed200000\nTax Year2025\nStatusPaid\n1st Half900\n2nd Half900\n', ''],      // T3: not printed
   ['Assessment & Tax Information\nASSESSED LAND\n40000\nASSESSED BUILDING\n160000\nTOTAL ASSESSED\n200000\nTAX YEAR\n2025\nSTATUS\nPaid\n1ST HALF\n900\n2ND HALF\n900\n', ''],
   ['in Book 2590, Page 1234.', 'in Book 2590, Page 1234, Instrument # 2020-0456.'],         // T4
+  ['Subordinated to Book 1, Page 2.', 'Subordinated to Book 1, Page 2.\nMaturity Date: 06/01/2050'],     // T8: it was typed but never printed
 ]
 const expected = CHANGES.reduce((s, [was, now]) => { expect(s).toContain(was); return s.replaceAll(was, now) }, before)
 const load = (order = SAVED_ORDER, draft = SAVED_DRAFT) => hydrateFulfillment(order, structuredClone(draft))
@@ -53,6 +54,13 @@ describe('an order without a county or state', () => {
 it('clauses name a parish or an independent city as one', () => {
   expect(mortgageClause({ county: 'Orleans' }, 'LA')).toContain('official records of Orleans Parish Register of Deeds')
   expect(titleVestingAuto({ grantee: 'A' }, 'Alexandria', 'VA')).toContain('recorded with City of Alexandria Register of Deeds')
+})
+
+it('a mortgage prints its maturity date, N/A when there is none to be had, and nothing when left empty', () => {
+  const line = (lien) => mortgageClause(lien, 'SC').split('released.')[1]
+  expect([{}, { maturityDate: '2050-06-01' }, { maturityNA: true }, { maturityDate: '2050-06-01', maturityNA: true }].map(line))
+    .toEqual(['', '\nMaturity Date: 06/01/2050', '\nMaturity Date: N/A', '\nMaturity Date: 06/01/2050'])
+  expect(clauseHasContent({ kind: 'mortgage', lien: { maturityNA: true } })).toBe(false)
 })
 
 describe('how a record is cited', () => {

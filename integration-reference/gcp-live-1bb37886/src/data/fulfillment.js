@@ -43,7 +43,7 @@ export const emptyLien = (county = '') => ({
   amount: '', instrument: '',
   book: '', page: '',
   certOfTitle: '', docNo: '',
-  maturityDate: '', pudCondo: '',
+  maturityDate: '', maturityNA: false, pudCondo: '',   // maturityNA: the record gives none
   hyperlink: '',
   county,
   assignments: [],     // makeAssignment()
@@ -96,6 +96,7 @@ export function mortgageClause(lien = {}, state) {
   const sub = (lien.subordinations || []).filter(a => a.text && a.text.trim())
   asg.forEach(a => { s += ` ${assignmentSentence(a)}` })
   sub.forEach(a => { s += ` ${a.text.trim().replace(/\.?$/, '.')}` })
+  if (lien.maturityDate || lien.maturityNA) s += `\nMaturity Date: ${lien.maturityDate ? fmtDate(lien.maturityDate) : 'N/A'}`
   return s
 }
 

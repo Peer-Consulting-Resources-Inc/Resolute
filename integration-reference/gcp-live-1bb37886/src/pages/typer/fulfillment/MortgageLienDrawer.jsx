@@ -121,7 +121,14 @@ export default function MortgageLienDrawer({ open, onClose, lien, state, onSave,
           <div><Label>Page</Label><TextInput value={draft.page} onChange={v => set('page', v)} numeric /></div>
         </Pair>
         <Pair>
-          <div><Label>Maturity Date</Label><DateInput value={draft.maturityDate} onChange={v => set('maturityDate', v)} /></div>
+          <div>
+            <Label>Maturity Date</Label>
+            <DateInput key={draft.maturityNA} value={draft.maturityDate} disabled={draft.maturityNA} placeholder={draft.maturityNA ? 'N/A' : 'mm/dd/yyyy'} onChange={v => set('maturityDate', v)} />
+            <label className="flex items-center gap-1.5 mt-1.5 text-[12px]" style={{ color: T.muted }}>
+              <input type="checkbox" checked={!!draft.maturityNA} onChange={e => setDraft(d => ({ ...d, maturityNA: e.target.checked, ...(e.target.checked && { maturityDate: '' }) }))} />
+              Not available
+            </label>
+          </div>
           <div><Label>PUD / Condo</Label><TextInput value={draft.pudCondo} onChange={v => set('pudCondo', v)} placeholder="PUD / Condo / —" /></div>
         </Pair>
         <Pair>
