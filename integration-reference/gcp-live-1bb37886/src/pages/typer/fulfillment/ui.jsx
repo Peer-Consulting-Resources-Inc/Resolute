@@ -169,7 +169,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
       ':is(a[href], button, textarea, input, select, [tabindex]):not([tabindex="-1"], [disabled])'
     )
     // Focus first field after the close button.
-    const t = setTimeout(() => { const f = focusables(); (f[1] || f[0])?.focus() }, 60)
+    const t = setTimeout(() => { if (panel.contains(document.activeElement)) return; const f = focusables(); (f[1] || f[0])?.focus() }, 60)
 
     const onKey = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); close.current() }

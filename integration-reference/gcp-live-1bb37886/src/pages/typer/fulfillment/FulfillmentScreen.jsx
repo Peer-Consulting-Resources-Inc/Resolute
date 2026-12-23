@@ -584,7 +584,7 @@ function Finalize({ comp, order, f, user, navigate }) {
     } catch (e) {
       // The order never moves on without the document the client is waiting for.
       console.error('[commitment]', e)
-      return stop(`Not submitted: the commitment PDF could not be saved (${e?.message || 'unknown error'}). Your typing is saved. Check your connection and press ${label} again; if it keeps failing, tell your administrator.`)
+      return stop(`Not submitted: the commitment PDF could not be saved (${(e?.message || 'unknown error').replace(/^Not uploaded: |; nothing was saved.*$|\.$/g, '')}). Your typing is saved. Check your connection and press ${label} again; if it keeps failing, tell your administrator.`)
     }
     // E2: a PLANNED order routes the typer stage straight to the pre-assigned
     // owner of the next stage — Typing QC if the plan assigns a QC reviewer,
