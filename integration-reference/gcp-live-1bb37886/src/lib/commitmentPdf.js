@@ -99,8 +99,6 @@ const bullets = (arr) => {
 export function commitmentDocDefinition(order, f, logo) {
   const m = f.meta || {}
   const vest = vestingText(f)
-  const tax = f.tax || {}
-  const hasTax = Object.values(tax).some(x => x && String(x).trim())
   const genAt = fmtInstant(new Date())
 
   const deedRows = (f.deeds || []).filter(deedHasContent).map((d, i) => ([
@@ -166,15 +164,6 @@ export function commitmentDocDefinition(order, f, logo) {
       ? { text: f.legalDescription, alignment: 'justify', preserveLeadingSpaces: true }
       : { text: 'Not provided.', color: '#9AA8BF', italics: true },
   ]
-
-  if (hasTax) {
-    content.push(heading('Assessment & Tax Information'), grid([
-      ['Assessed Land', tax.assessedLand], ['Assessed Building', tax.assessedBuilding],
-      ['Total Assessed', tax.totalAssessed], ['Tax Year', tax.taxYear],
-      ['Status', tax.status], ['1st Half', tax.firstHalfAmount],
-      ['2nd Half', tax.secondHalfAmount],
-    ]))
-  }
 
   content.push(
     heading('Schedule B-I — Requirements'), clauses(f.requirements, r => requirementText(r, m.state)),

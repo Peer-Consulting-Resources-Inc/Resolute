@@ -10,6 +10,8 @@ import { SAVED_ORDER, SAVED_DRAFT, printedHtml, printedPdf } from '../test/saved
 const before = fs.readFileSync(new URL('../test/savedDraft.txt', import.meta.url), 'utf8')
 const CHANGES = [   // [printed before, printed now]
   ['12/02/2026, 8:00 AM', '12/02/2026 8:00 AM'],                                              // T2: as entered
+  ['Assessment & Tax Information\nAssessed Land40000\nAssessed Building160000\nTotal Assessed200000\nTax Year2025\nStatusPaid\n1st Half900\n2nd Half900\n', ''],      // T3: not printed
+  ['Assessment & Tax Information\nASSESSED LAND\n40000\nASSESSED BUILDING\n160000\nTOTAL ASSESSED\n200000\nTAX YEAR\n2025\nSTATUS\nPaid\n1ST HALF\n900\n2ND HALF\n900\n', ''],
 ]
 const expected = CHANGES.reduce((s, [was, now]) => { expect(s).toContain(was); return s.replaceAll(was, now) }, before)
 const load = (order = SAVED_ORDER, draft = SAVED_DRAFT) => hydrateFulfillment(order, structuredClone(draft))

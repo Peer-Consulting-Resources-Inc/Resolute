@@ -58,8 +58,6 @@ function lines(arr) {
 export function buildCommitmentHtml(order, f) {
   const m = f.meta || {}
   const vest = vestingText(f)
-  const tax = f.tax || {}
-  const hasTax = Object.values(tax).some(v => v && String(v).trim())
   const genAt = fmtInstant(new Date())
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(order.id)} — Title Commitment</title>
 <style>
@@ -117,15 +115,6 @@ export function buildCommitmentHtml(order, f) {
 
   <h2>Legal Description</h2>
   <p class="legal">${f.legalDescription ? esc(f.legalDescription) : '<span class="ph">Not provided.</span>'}</p>
-
-  ${hasTax ? `<h2>Assessment &amp; Tax Information</h2><div class="grid">
-    <div class="row"><span class="k">Assessed Land</span><span class="v">${val(tax.assessedLand)}</span></div>
-    <div class="row"><span class="k">Assessed Building</span><span class="v">${val(tax.assessedBuilding)}</span></div>
-    <div class="row"><span class="k">Total Assessed</span><span class="v">${val(tax.totalAssessed)}</span></div>
-    <div class="row"><span class="k">Tax Year</span><span class="v">${val(tax.taxYear)}</span></div>
-    <div class="row"><span class="k">Status</span><span class="v">${val(tax.status)}</span></div>
-    <div class="row"><span class="k">1st Half</span><span class="v">${val(tax.firstHalfAmount)}</span></div>
-    <div class="row"><span class="k">2nd Half</span><span class="v">${val(tax.secondHalfAmount)}</span></div></div>` : ''}
 
   <h2>Schedule B-I — Requirements</h2>
   ${listBlock(f.requirements, r => requirementText(r, m.state))}

@@ -26,34 +26,6 @@ export function SearchInformation({ meta, onChange }) {
   )
 }
 
-// ── Assessment & Tax Information ──────────────────────────────────────────────
-export function AssessmentTax({ tax, onChange }) {
-  const f = (k) => (v) => onChange({ [k]: v })
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div><Label>Assessed Land</Label><MoneyInput value={tax.assessedLand} onChange={f('assessedLand')} /></div>
-        <div><Label>Assessed Building</Label><MoneyInput value={tax.assessedBuilding} onChange={f('assessedBuilding')} /></div>
-        <div><Label>Total Assessed</Label><MoneyInput value={tax.totalAssessed} onChange={f('totalAssessed')} /></div>
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div><Label>Parcel No.</Label><TextInput value={tax.parcelNo} onChange={f('parcelNo')} numeric /></div>
-        <div><Label>Tax Year</Label><TextInput value={tax.taxYear} onChange={f('taxYear')} numeric /></div>
-        <div><Label>Status</Label><TextInput value={tax.status} onChange={f('status')} placeholder="Paid / Due" /></div>
-      </div>
-      <Pair>
-        <div><Label>1st Half Amount</Label><MoneyInput value={tax.firstHalfAmount} onChange={f('firstHalfAmount')} /></div>
-        <div><Label>1st Half Paid Date</Label><DateInput value={tax.firstHalfPaidDate} onChange={f('firstHalfPaidDate')} /></div>
-      </Pair>
-      <Pair>
-        <div><Label>2nd Half Amount</Label><MoneyInput value={tax.secondHalfAmount} onChange={f('secondHalfAmount')} /></div>
-        <div><Label>2nd Half Paid Date</Label><DateInput value={tax.secondHalfPaidDate} onChange={f('secondHalfPaidDate')} /></div>
-      </Pair>
-      <div><Label>Comments</Label><TextArea value={tax.comments} onChange={f('comments')} rows={2} placeholder="Tax comments…" /></div>
-    </div>
-  )
-}
-
 // ── Judgments / Liens (repeatable) ───────────────────────────────────────────
 export function JudgmentsLiens({ items, onChange }) {
   const add = () => onChange([...items, makeJudgment()])

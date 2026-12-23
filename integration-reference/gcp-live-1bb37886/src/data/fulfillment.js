@@ -54,6 +54,7 @@ export const makeJudgment = () => ({
   id: uid(), instrumentName: '', caseNo: '', filedOn: '', recDate: '', book: '', page: '', amount: '', comments: '',
 })
 
+// No longer shown or printed; what drafts hold is kept as it is.
 export const makeTax = () => ({
   assessedLand: '', assessedBuilding: '', totalAssessed: '',
   parcelNo: '', taxYear: '', status: '',
