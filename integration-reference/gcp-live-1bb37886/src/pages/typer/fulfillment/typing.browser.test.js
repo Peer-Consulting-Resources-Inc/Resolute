@@ -155,3 +155,27 @@ describe.skipIf(!browserHere)('unsaved changes in the mortgage drawer', () => {
     expect([await drafts(page), page.problems]).toEqual([0, []])
   }, 30000)
 })
+
+describe.skipIf(!browserHere)('Shift+F3', () => {
+  it('changes the case of the selection, or of the whole field, and Ctrl+Z takes it back', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    const owner = page.getByPlaceholder('Current record owner'), legal = page.getByPlaceholder(/^All that certain/)
+    const now = (el) => el.evaluate((e) => [e.value, e.value.slice(e.selectionStart, e.selectionEnd)])
+    await owner.fill('acme holdings, llc'); await owner.focus(); await page.keyboard.press('Home')
+    const cycle = []
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('Shift+F3'); cycle.push(await now(owner)) }
+    expect(cycle).toEqual([['Acme Holdings, LLC', ''], ['ACME HOLDINGS, LLC', ''], ['acme holdings, llc', '']])
+    expect(await owner.evaluate((e) => e.selectionStart)).toBe(0)
+    await legal.focus(); await page.keyboard.press('Control+Home'); for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.keyboard.press('Shift+F3')
+    expect(await now(legal)).toEqual(['ALL THAT lot of land\nknown as Lot 12.', 'ALL THAT'])
+    expect((await saved(page)).legalDescription).toBe('ALL THAT lot of land\nknown as Lot 12.')
+    await page.keyboard.press('Control+z')
+    expect((await now(legal))[0]).toBe('All that lot of land\nknown as Lot 12.')
+    const time = page.getByLabel('Search effective time')
+    await time.focus(); await page.keyboard.press('Shift+F3'); expect(await time.inputValue()).toBe('8:00 AM')
+    await page.getByText('Edit values').first().click(); const lender = field(page.getByRole('dialog', { name: 'Mortgage Lien' }), 'Lender')
+    await lender.focus(); await page.keyboard.press('Shift+F3'); expect(await lender.inputValue()).toBe('FIRST BANK')
+    expect(page.problems).toEqual([])
+  }, 20000)
+})

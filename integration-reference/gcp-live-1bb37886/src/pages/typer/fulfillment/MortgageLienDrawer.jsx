@@ -193,7 +193,7 @@ export default function MortgageLienDrawer({ open, onClose, draftKey, lien, stat
           <Label hint="URL to recorded document">Hyperlink</Label>
           <div className="relative">
             <Link2 className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: T.faint }} />
-            <TextInput value={draft.hyperlink} onChange={v => set('hyperlink', v)} placeholder="https://…" className="!pl-7" />
+            <TextInput value={draft.hyperlink} onChange={v => set('hyperlink', v)} placeholder="https://…" data-no-case className="!pl-7" />
           </div>
         </div>
 

@@ -10,6 +10,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { useFulfillmentStore } from '../../../context/FulfillmentContext'
 import { displayClient, clientByName, hasStagePlan } from '../../../data/mockData'
 import { countyLabel, placeLine } from '../../../lib/counties'
+import { changeCase } from '../../../lib/textCase'
 import { fmtDate, joinEffective, splitEffective } from '../../../lib/dates'
 import {
   completeness, titleVestingAuto, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
@@ -122,7 +123,7 @@ export default function FulfillmentScreen() {
 // ── Fulfillment body: two-column layout ──────────────────────────────────────
 function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate }) {
   return (
-    <div className="flex gap-6 px-5 md:px-7 py-5">
+    <div className="flex gap-6 px-5 md:px-7 py-5" onKeyDown={changeCase}>
       <div className="flex-1 min-w-0 max-w-[860px]">
         <CompletenessBar comp={comp} address={f.meta.address} save={save} saveError={saveError} />
         <ImportControl order={order} set={set} />
