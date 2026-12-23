@@ -63,6 +63,12 @@ it('a mortgage prints its maturity date, N/A when there is none to be had, and n
   expect(clauseHasContent({ kind: 'mortgage', lien: { maturityNA: true } })).toBe(false)
 })
 
+it('PUD / Condo is printed only when it was filled in', () => {
+  const line = (pudCondo) => mortgageClause({ pudCondo, maturityNA: true }, 'SC').split('N/A')[1]
+  expect([undefined, '', ' ', '—', '-', 'PUD', ' Condo '].map(line)).toEqual(['', '', '', '', '', '\nPUD / Condo: PUD', '\nPUD / Condo: Condo'])
+  expect(print(SAVED_ORDER, makeDefaultFulfillment(SAVED_ORDER))).not.toMatch(/PUD|Condo/i)
+})
+
 describe('how a record is cited', () => {
   const cited = (r, clause) => clause(r).match(/ on [^ ]+ (.*?)(?: in the official|\.$)/)[1]
   const vesting = (r) => titleVestingAuto({ grantee: 'A', recordedDate: '2020-01-02', ...r }, 'Greenville', 'SC')

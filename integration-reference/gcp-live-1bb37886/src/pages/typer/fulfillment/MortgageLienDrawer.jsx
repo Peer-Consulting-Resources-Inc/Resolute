@@ -129,7 +129,7 @@ export default function MortgageLienDrawer({ open, onClose, lien, state, onSave,
               Not available
             </label>
           </div>
-          <div><Label>PUD / Condo</Label><TextInput value={draft.pudCondo} onChange={v => set('pudCondo', v)} placeholder="PUD / Condo / —" /></div>
+          <div><Label>PUD / Condo</Label><TextInput value={draft.pudCondo} onChange={v => set('pudCondo', v)} placeholder="Leave empty if it does not apply" /></div>
         </Pair>
         <Pair>
           <div><Label>Cert. of Title #</Label><TextInput value={draft.certOfTitle} onChange={v => set('certOfTitle', v)} numeric /></div>

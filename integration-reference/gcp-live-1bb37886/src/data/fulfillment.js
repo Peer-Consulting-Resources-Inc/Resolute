@@ -97,6 +97,7 @@ export function mortgageClause(lien = {}, state) {
   asg.forEach(a => { s += ` ${assignmentSentence(a)}` })
   sub.forEach(a => { s += ` ${a.text.trim().replace(/\.?$/, '.')}` })
   if (lien.maturityDate || lien.maturityNA) s += `\nMaturity Date: ${lien.maturityDate ? fmtDate(lien.maturityDate) : 'N/A'}`
+  if (/[^\s—–-]/.test(lien.pudCondo || '')) s += `\nPUD / Condo: ${lien.pudCondo.trim()}`
   return s
 }
 
