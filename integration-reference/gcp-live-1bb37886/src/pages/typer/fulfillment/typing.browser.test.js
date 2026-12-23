@@ -99,6 +99,7 @@ describe.skipIf(!browserHere)('an amount', () => {
     const page = await openTypingScreen({ draft: SAVED_DRAFT })
     await page.getByRole('button', { name: 'Add Cost' }).click()
     const row = page.locator('button[title="Remove"]').last().locator('xpath=..')
+    await row.locator('select').selectOption('custom')
     const [type, cost, units] = [0, 1, 2].map((i) => row.locator('input').nth(i))
     await type.click({ clickCount: 3 }); await page.keyboard.type('Courier'); await page.keyboard.press('Tab')
     await page.keyboard.type('1234.5'); await page.keyboard.press('Tab'); await page.keyboard.press('End'); await page.keyboard.press('Backspace'); await page.keyboard.type('2')
@@ -154,6 +155,51 @@ describe.skipIf(!browserHere)('unsaved changes in the mortgage drawer', () => {
     expect((await saved(page)).requirements.at(-1).lien).toMatchObject({ lender: 'New Bank', amount: '5000' })
     expect([await drafts(page), page.problems]).toEqual([0, []])
   }, 30000)
+})
+
+describe.skipIf(!browserHere)('a custom cost', () => {
+  it('is named, priced and counted, and goes with the order on Submit', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    await page.getByRole('button', { name: 'Add Custom Cost' }).click()
+    await page.getByPlaceholder('Name shown on the invoice').click()
+    await page.keyboard.type('Courier to court'); await page.keyboard.press('Tab'); await page.keyboard.type('1025.50')
+    const total = page.getByText('Final Billable Amount').locator('xpath=following-sibling::*')
+    expect(await total.textContent()).toBe('$1,175.50')                     // 150 as saved, and 1,025.50
+    expect((await saved(page)).invoice.additionalCosts.map((c) => [c.type, !!c.custom])).toEqual([['Copy Costs', false], ['Discount', false], ['Courier to court', true]])
+    await page.getByRole('button', { name: /^Submit/ }).click()
+    await page.waitForFunction(() => window.order.completedDates.typer)
+    expect(await page.evaluate(() => [window.order.workflow.invoiceAmount, window.order.workflow.invoiceLines.at(-1)])).toEqual([1175.5, { kind: 'cost', label: 'Courier to court', units: 1, costPerUnit: 1025.5, amount: 1025.5 }])
+    expect(page.problems).toEqual([])
+  }, 20000)
+})
+
+describe.skipIf(!browserHere)('Submit', () => {
+  const submit = (page) => page.getByRole('button', { name: 'Submit', exact: true }).click()
+  const typed = (page) => page.evaluate(() => window.order.completedDates.typer || null)
+
+  it('stops when the commitment PDF cannot be saved, keeps the typing, and can be tried again', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    await page.evaluate(() => { window.refuse = 'HTTP 503' })
+    await page.getByPlaceholder('Current record owner').fill('Last Words')
+    await submit(page)                                                          // before the typing pause that saves
+    const alert = page.getByText(/^Not submitted: the commitment PDF could not be saved \(HTTP 503\)\. Your typing is saved\./)
+    await alert.waitFor()
+    expect([await typed(page), await page.evaluate(() => window.stored.meta.recordOwner)]).toEqual([null, 'Last Words'])
+    await page.evaluate(() => { window.refuse = null }); await submit(page)
+    await page.getByText('The desk').waitFor()
+    expect(await page.evaluate(() => window.order.workflow.commitmentDoc)).toMatchObject({ name: 'Title Commitment - RTS-1.pdf', type: 'pdf' })
+    expect([!!(await typed(page)), page.problems]).toEqual([true, []])
+  }, 20000)
+
+  it('stops when the typing cannot be saved, and at an unfinished date', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    await page.evaluate(() => { window.refuseSave = 'HTTP 500' }); await submit(page)
+    await page.getByText(/^Not submitted: your typing could not be saved \(HTTP 500\)/).waitFor()
+    await page.evaluate(() => { window.refuseSave = null })
+    await field(page, 'Date of Deed').fill('01/02'); await submit(page)
+    await page.getByText(/^A date or time is not complete/).waitFor()
+    expect([await focused(page), await typed(page), page.problems]).toEqual(['Date of Deed', null, []])
+  }, 20000)
 })
 
 describe.skipIf(!browserHere)('Shift+F3', () => {

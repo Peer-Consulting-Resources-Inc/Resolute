@@ -65,8 +65,19 @@ export function FulfillmentProvider({ children }) {
     pulse()
   }, [pulse, settle])
 
+  // Now, not in a moment: { ok, error }. Submit needs to know that what it sends on
+  // is stored, including what loading filled in and nobody has edited since.
+  const saveNow = useCallback(async (orderId, data) => {
+    if (!fulfillmentStored) return { ok: true }
+    clearTimeout(saveTimers.current[orderId])
+    pulse()
+    const res = await saveFulfillment(orderId, data).catch(e => ({ ok: false, error: e.message }))
+    settle(res)
+    return res || { ok: true }
+  }, [pulse, settle])
+
   return (
-    <FulfillmentContext.Provider value={{ byOrder, ensure, update, save, saveError }}>
+    <FulfillmentContext.Provider value={{ byOrder, ensure, update, saveNow, save, saveError }}>
       {children}
     </FulfillmentContext.Provider>
   )

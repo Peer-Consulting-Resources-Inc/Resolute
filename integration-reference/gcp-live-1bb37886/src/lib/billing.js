@@ -97,6 +97,22 @@ export const invoiceAmount = (o) => invoiceTotal(o, { catalogue: PRODUCT_PRICE }
 // The same without client-approved additional fees -- the order's own line on
 // an itemised invoice; the fees are listed beside it (invoiceAmount = both).
 export const invoiceBaseAmount = (o) => invoiceBaseTotal(o, { catalogue: PRODUCT_PRICE })
+/**
+ * What the invoice lists for that base amount, [{ label, amount }]: the order, and
+ * each additional cost or discount the typer entered. The stamped amount decides:
+ * lines that do not add up to it (Admin priced the order again since) are not
+ * shown, only the order's one line.
+ */
+export function invoiceRows(o) {
+  const cents = (n) => Math.round((Number(n) || 0) * 100)
+  const own = { label: `${o.type || 'Title search'} — order ${o.id}`, amount: invoiceBaseAmount(o) }
+  const stamped = o.workflow?.invoiceAmount, lines = o.workflow?.invoiceLines
+  const sum = (list) => list.reduce((a, l) => a + cents(l?.amount), 0)
+  if (stamped == null || !Array.isArray(lines) || sum(lines) !== cents(stamped)) return [own]
+  const services = lines.filter(l => l?.kind === 'service'), extra = lines.filter(l => l?.kind !== 'service')
+  const rush = cents(own.amount) - cents(stamped)
+  return [{ ...own, amount: sum(services) / 100 }, ...extra.map(l => ({ label: l.label, amount: l.amount })), ...(rush ? [{ label: 'Rush', amount: rush / 100 }] : [])]
+}
 
 export const clientCodeOf = (o) => o.clientCode || clientByName(o.client)?.code || null
 

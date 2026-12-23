@@ -28,7 +28,7 @@ import { useSupport } from '../../context/SupportContext'
 import { DEMO_ORDERS } from '../../data/demoData'
 import ClientBilling from './ClientBilling'
 import BulkImport from './BulkImport'
-import { invoiceAmount, invoiceNumber, money, payStatusOf, PAY_STATUS } from '../../lib/billing'
+import { approvedChargesOf, invoiceAmount, invoiceNumber, invoiceRows, money, payStatusOf, PAY_STATUS } from '../../lib/billing'
 import { ROLE_COLOR } from '../../lib/ui'
 import OrdersTableView from '../../components/OrdersTableView'
 import { propertyOf } from '../../lib/ordersView'
@@ -68,6 +68,7 @@ function InvoiceCard({ order }) {
   const navigate = useNavigate()
   const status = payStatusOf(order)
   const s = PAY_STATUS[status]
+  const rows = invoiceRows(order)
   return (
     <div className="glass-card p-5" style={{ border: '1px solid rgba(160,192,112,0.28)' }}>
       <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
@@ -78,6 +79,13 @@ function InvoiceCard({ order }) {
         </div>
         <span className="text-lg font-bold tabular-nums" style={{ color: '#12284C' }}>{money(invoiceAmount(order))}</span>
       </div>
+      {rows.length > 1 && (
+        <div className="text-xs mb-3 space-y-1" style={{ color: '#3D5171' }}>
+          {[...rows, ...approvedChargesOf(order).map(c => ({ label: `Additional fee — ${c.label}`, amount: c.amount }))].map((r, i) => (
+            <div key={i} className="flex justify-between gap-3"><span className="min-w-0 break-words">{r.label}</span><span className="tabular-nums">{money(r.amount)}</span></div>
+          ))}
+        </div>
+      )}
       {status === 'confirmed' ? (
         <div className="flex items-center gap-2 text-sm px-3 py-2.5 rounded-xl"
           style={{ background: 'rgba(0,184,217,0.12)', border: '1px solid rgba(0,184,217,0.25)', color: '#15803d' }}>

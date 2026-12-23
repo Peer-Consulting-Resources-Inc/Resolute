@@ -25,6 +25,14 @@ describe('invoice PDF lines', () => {
     expect(rows.map((r) => [r[0].text, r[1].text])).toEqual([['Full Search — order RTS-7', '$175.00'], ['Total', '$175.00']])
   })
 
+  it('additional costs entered while typing are listed by name', () => {
+    const o = order([{ id: 'a', label: 'Extra county', amount: 75, status: 'approved' }])
+    Object.assign(o.workflow, { invoiceAmount: 226, invoiceLines: [{ kind: 'service', label: 'S', units: 1, costPerUnit: 175, amount: 175 }, { kind: 'cost', label: 'Courier to court', units: 2, costPerUnit: 25.5, amount: 51 }] })
+    expect(rowsOf(invoiceDocDefinition(o, { company: 'Acme', termKey: 'per_order', logo: null })).map((r) => [r[0].text, r[1].text])).toEqual([
+      ['Full Search — order RTS-7', '$175.00'], ['Courier to court', '$51.00'], ['Additional fee — Extra county', '$75.00'], ['Total', '$301.00'],
+    ])
+  })
+
   it('approved fees are itemised and the total adds up; pending and declined are left out', () => {
     const o = order([
       { id: 'a', label: 'Extra county', amount: 75, status: 'approved' },

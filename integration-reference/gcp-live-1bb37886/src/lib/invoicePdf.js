@@ -4,45 +4,16 @@
 // document records the amount, dates, payment status and where to remit; it does
 // not take payment.
 import {
-  invoiceNumber, invoiceAmount, invoiceBaseAmount, approvedChargesOf, money, payStatusOf, PAY_STATUS,
+  invoiceNumber, invoiceAmount, invoiceRows, approvedChargesOf, money, payStatusOf, PAY_STATUS,
   dueDate, paymentOf, REMITTANCE, termByKey,
 } from './billing'
 import { fmtDate } from './dates'
+import { brandLogo, pdfMakeInstance } from './pdf'
 
 const ACCENT = '#2441E5'
 const TEXT   = '#12284C'
 const MUTED  = '#5C6E8C'
 const BORDER = '#DDE3EC'
-
-// Load pdfmake on demand + register its bundled fonts (0.3 exports the vfs as
-// the module default). Mirrors commitmentPdf.js.
-async function pdfMakeInstance() {
-  const [{ default: pdfMake }, fonts] = await Promise.all([
-    import('pdfmake/build/pdfmake'),
-    import('pdfmake/build/vfs_fonts'),
-  ])
-  pdfMake.vfs = fonts.default || fonts.vfs || fonts
-  return pdfMake
-}
-
-// The brand mark as a data URI (pdfmake needs raster as data). Memoised; the
-// document still renders without it (falls back to a wordmark).
-let _brandLogo
-async function brandLogo() {
-  if (_brandLogo !== undefined) return _brandLogo
-  try {
-    const res = await fetch('/logo-horizontal.png')
-    if (!res.ok) throw new Error(`logo ${res.status}`)
-    const blob = await res.blob()
-    _brandLogo = await new Promise((resolve, reject) => {
-      const r = new FileReader()
-      r.onload = () => resolve(r.result)
-      r.onerror = () => reject(r.error)
-      r.readAsDataURL(blob)
-    })
-  } catch { _brandLogo = null }
-  return _brandLogo
-}
 
 // Remittance block mirroring the Billing page's on-screen instructions.
 function remitStack() {
@@ -107,7 +78,7 @@ export function invoiceDocDefinition(order, { company, termKey, logo }) {
           headerRows: 1, widths: ['*', 90],
           body: [
             [{ text: 'DESCRIPTION', style: 'th' }, { text: 'AMOUNT', style: 'th', alignment: 'right' }],
-            [{ text: `${order.type || 'Title search'} — order ${order.id}`, style: 'cell' }, { text: money(invoiceBaseAmount(order)), style: 'cell', alignment: 'right' }],
+            ...invoiceRows(order).map(r => [{ text: r.label, style: 'cell' }, { text: money(r.amount), style: 'cell', alignment: 'right' }]),
             // Client-approved additional fees, each on its own line (pending or
             // declined fees are never billed).
             ...approvedChargesOf(order).map(c => [{ text: `Additional fee — ${c.label}`, style: 'cell' }, { text: money(c.amount), style: 'cell', alignment: 'right' }]),

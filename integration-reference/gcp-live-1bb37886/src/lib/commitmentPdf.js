@@ -13,6 +13,7 @@ import {
   documentClauses, deedHasContent, judgmentHasContent,
 } from '../data/fulfillment'
 import { fmtInstant } from './dates'
+import { brandLogo, pdfBlob, pdfMakeInstance } from './pdf'
 
 const ACCENT = '#2441E5'
 const TEXT   = '#12284C'
@@ -215,50 +216,10 @@ export function commitmentDocDefinition(order, f, logo) {
   }
 }
 
-// Load pdfmake on demand and register its bundled fonts (pdfmake 0.3 exports
-// the virtual file system as the module's default export).
-async function pdfMakeInstance() {
-  const [{ default: pdfMake }, fonts] = await Promise.all([
-    import('pdfmake/build/pdfmake'),
-    import('pdfmake/build/vfs_fonts'),
-  ])
-  pdfMake.vfs = fonts.default || fonts.vfs || fonts
-  return pdfMake
-}
-
-// The official brand mark (public/logo-horizontal.png) as a data URI, which is
-// what pdfmake needs to embed a raster image. Fetched at generation time and
-// memoised, so the ~190KB PNG never bloats the app bundle — only the person who
-// actually generates a commitment pays for it. If the asset can't be read the
-// document still renders (the header falls back to a text wordmark).
-let _brandLogo
-async function brandLogo() {
-  if (_brandLogo !== undefined) return _brandLogo
-  try {
-    const res = await fetch('/logo-horizontal.png')
-    if (!res.ok) throw new Error(`logo ${res.status}`)
-    const blob = await res.blob()
-    _brandLogo = await new Promise((resolve, reject) => {
-      const r = new FileReader()
-      r.onload = () => resolve(r.result)
-      r.onerror = () => reject(r.error)
-      r.readAsDataURL(blob)
-    })
-  } catch { _brandLogo = null }
-  return _brandLogo
-}
-
 export const commitmentFileName = (order) => `Title Commitment - ${order.id}.pdf`
 
 // Blob for upload/attachment (what the client eventually downloads).
-export async function commitmentPdfBlob(order, f) {
-  const [pdfMake, logo] = await Promise.all([pdfMakeInstance(), brandLogo()])
-  return new Promise((resolve, reject) => {
-    try {
-      pdfMake.createPdf(commitmentDocDefinition(order, f, logo)).getBlob(resolve)
-    } catch (err) { reject(err) }
-  })
-}
+export const commitmentPdfBlob = async (order, f) => pdfBlob(commitmentDocDefinition(order, f, await brandLogo()))
 
 // Direct browser download (preview modal).
 export async function downloadCommitmentPdf(order, f) {

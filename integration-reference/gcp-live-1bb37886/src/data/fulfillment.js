@@ -50,6 +50,27 @@ export const emptyLien = (county = '') => ({
   subordinations: [],  // { id, text }
 })
 
+// ── Customer charges ───────────────────────────────────────────────────────
+export const lineTotal = (li) => (Number(li.costPerUnit) || 0) * (Number(li.units) || 0)
+export const chargesTotal = (inv) =>
+  (inv?.services || []).reduce((a, li) => a + lineTotal(li), 0) +
+  (inv?.additionalCosts || []).reduce((a, li) => a + (li.discount ? -1 : 1) * lineTotal(li), 0)
+
+export const MAX_COST_LABEL = 120
+const costLabel = (li) => Array.from(String(li.type ?? '').replace(/[\p{Cc}\s]+/gu, ' ').trim()).slice(0, MAX_COST_LABEL).join('') || (li.discount ? 'Discount' : 'Additional cost')
+/**
+ * The charges as the client's invoice lists them (order workflow.invoiceLines).
+ * null when there is nothing beside the service itself, or more than the server
+ * takes: the invoice then shows its one line and the same total.
+ */
+export function invoiceLines(inv) {
+  const line = (li, kind) => ({ kind, label: costLabel(li), units: Number(li.units) || 0, costPerUnit: Number(li.costPerUnit) || 0, amount: Math.round((kind === 'discount' ? -1 : 1) * lineTotal(li) * 100) / 100 })
+  const extra = (inv?.additionalCosts || []).map(li => line(li, li.discount ? 'discount' : 'cost')).filter(l => l.amount)
+  const lines = [...(inv?.services || []).map(li => line(li, 'service')), ...extra]
+  const fits = lines.length <= 50 && lines.every(l => [l.units, l.costPerUnit, l.amount].every(n => Math.abs(n) <= 1000000))
+  return extra.length && fits ? lines : null
+}
+
 export const makeJudgment = () => ({
   id: uid(), instrumentName: '', caseNo: '', filedOn: '', recDate: '', book: '', page: '', amount: '', comments: '',
 })

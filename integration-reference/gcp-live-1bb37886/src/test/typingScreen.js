@@ -25,9 +25,9 @@ const standIn = ({ order, draft }) => {
     fetchOrders: () => later([window.order]), fetchActivity: () => later([]), fetchSupportMessages: () => later([]), listOrderDocuments: () => later([]),
     subscribeOrders: (cb) => { feed.push(cb); return () => {} }, subscribeSupport: () => () => {}, subscribeNotifications: () => () => {},
     fetchFulfillment: () => later(window.stored ?? null),
-    saveFulfillment: async (id, data) => { await later(); window.stored = structuredClone(data); window.saves.push(window.stored); return { ok: true } },
+    saveFulfillment: async (id, data) => { await later(); if (window.refuseSave) return { ok: false, error: window.refuseSave }; window.stored = structuredClone(data); window.saves.push(window.stored); return { ok: true } },
     uploadDocument: async (id, file) => { await later(); if (window.refuse) throw new Error(window.refuse); return { documentId: `d-${file.name}`, name: file.name, size: file.size, url: null, path: null } },
-    updateOrder: async (o) => { await later(); if (window.refuseOrder) throw new Error(window.refuseOrder); window.order = { ...o, updatedAt: `v${Date.now()}` }; return structuredClone(window.order) },
+    saveOrder: async (o) => { window.order = { ...structuredClone(o), updatedAt: `v${Date.now()}` }; await later(); return { ok: true, row: structuredClone(window.order) } },
   }
   window.orderChanged = () => feed.forEach((cb) => cb({ eventType: 'CHANGED' }))
 }

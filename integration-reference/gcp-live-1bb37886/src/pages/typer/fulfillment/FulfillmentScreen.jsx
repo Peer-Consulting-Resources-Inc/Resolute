@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -10,10 +10,11 @@ import { useAuth } from '../../../context/AuthContext'
 import { useFulfillmentStore } from '../../../context/FulfillmentContext'
 import { displayClient, clientByName, hasStagePlan } from '../../../data/mockData'
 import { countyLabel, placeLine } from '../../../lib/counties'
+import { hasBadDate } from '../../../components/DateInput'
 import { changeCase } from '../../../lib/textCase'
 import { fmtDate, joinEffective, splitEffective } from '../../../lib/dates'
 import {
-  completeness, titleVestingAuto, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
+  chargesTotal, completeness, invoiceLines, titleVestingAuto, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
 } from '../../../data/fulfillment'
 import { T, Label, TextInput, TextArea, DateInput, TimeInput, RoundBtn, AccentButton, GhostButton } from './ui'
 import DeedTabs from './DeedTabs'
@@ -123,7 +124,7 @@ export default function FulfillmentScreen() {
 // ── Fulfillment body: two-column layout ──────────────────────────────────────
 function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate }) {
   return (
-    <div className="flex gap-6 px-5 md:px-7 py-5" onKeyDown={changeCase}>
+    <div data-fulfillment className="flex gap-6 px-5 md:px-7 py-5" onKeyDown={changeCase}>
       <div className="flex-1 min-w-0 max-w-[860px]">
         <CompletenessBar comp={comp} address={f.meta.address} save={save} saveError={saveError} />
         <ImportControl order={order} set={set} />
@@ -520,7 +521,10 @@ function flashSection(key) {
 function Finalize({ comp, order, f, user, navigate }) {
   const { returnToAdmin, routeStep, advanceInSeat } = useOrders()
   const [showDoc, setShowDoc] = useState(false)
+  const { saveNow } = useFulfillmentStore()
   const [submitting, setSubmitting] = useState(false)
+  const [failed, setFailed] = useState(null)       // why the last Submit stopped
+  const root = useRef(null)
   const missing = comp.items.filter(i => !i.done)
   const ready = missing.length === 0
   const planned = hasStagePlan(order)
@@ -533,6 +537,7 @@ function Finalize({ comp, order, f, user, navigate }) {
   // would refuse) typing can be submitted only when it is the stage due.
   const isAdmin = useLocation().pathname.startsWith('/admin/')
   const due = nextRoleFor(order)
+  const label = isAdmin ? 'Mark typing complete' : 'Submit'
   const notDue = isAdmin ? !!order.completedDates?.typer : due !== 'typer'
   // Once typing is complete the server takes no more of its files.
   const uploading = useUploadsPending(order.id, 'title_search', 'supplementary')
@@ -541,13 +546,15 @@ function Finalize({ comp, order, f, user, navigate }) {
   // desk — so this path never calls completeStep.
   const submit = async () => {
     if (!ready || submitting || notDue || uploading) return
+    const stop = (why) => { setFailed(why); setSubmitting(false) }
+    if (hasBadDate(root.current.closest('[data-fulfillment]'))) return stop('A date or time is not complete. Finish or clear it, then submit again.')
+    setFailed(null)
     setSubmitting(true)
+    const kept = await saveNow(order.id, f)
+    if (kept.ok === false) return stop(`Not submitted: your typing could not be saved (${kept.error || 'no answer'}). Keep this page open, check your connection and press ${label} again.`)
     // Stamp the final invoice total on the order — this becomes the payable
     // amount on the client Billing page (replaces the estimate).
-    const lineTotal = (li) => (Number(li.costPerUnit) || 0) * (Number(li.units) || 0)
-    const invoiceAmount =
-      (f.invoice?.services || []).reduce((a, li) => a + lineTotal(li), 0) +
-      (f.invoice?.additionalCosts || []).reduce((a, li) => a + (li.discount ? -1 : 1) * lineTotal(li), 0)
+    const invoiceAmount = chargesTotal(f.invoice)
     const invoicedAt = new Date().toISOString().slice(0, 10)
     // Generate the commitment document and attach it to the order so it flows
     // to Admin and Delivery under Files, like every other stage's document.
@@ -561,7 +568,8 @@ function Finalize({ comp, order, f, user, navigate }) {
     // assignment" in the audit trail against a row still on the typer's desk at
     // 85%, with no error anywhere. returnToAdmin merges `extra` into workflow,
     // so the document and the move travel together.
-    const extra = { invoiceAmount, invoicedAt }
+    // The lines go with the total they explain, also when there are none (any more).
+    const extra = { invoiceAmount, invoiceLines: invoiceLines(f.invoice), invoicedAt }
     try {
       // BUG_011: this file is what the client downloads, so it must be a PDF.
       const blob = await commitmentPdfBlob(order, f)
@@ -573,8 +581,9 @@ function Finalize({ comp, order, f, user, navigate }) {
         extra.commitmentDoc = { id: uid(), name: file.name, type: 'pdf', url: URL.createObjectURL(file) }
       }
     } catch (e) {
-      // Doc attach is best-effort — the invoice total is still stamped below.
-      console.error('[commitment]', e.message)
+      // The order never moves on without the document the client is waiting for.
+      console.error('[commitment]', e)
+      return stop(`Not submitted: the commitment PDF could not be saved (${e?.message || 'unknown error'}). Your typing is saved. Check your connection and press ${label} again; if it keeps failing, tell your administrator.`)
     }
     // E2: a PLANNED order routes the typer stage straight to the pre-assigned
     // owner of the next stage — Typing QC if the plan assigns a QC reviewer,
@@ -592,7 +601,7 @@ function Finalize({ comp, order, f, user, navigate }) {
     else navigate(isAdmin ? '/admin/orders' : '/user')
   }
   return (
-    <div>
+    <div ref={root}>
       {showDoc && <CommitmentDocumentModal order={order} onClose={() => setShowDoc(false)} />}
       {/* Admin can open and fill this form too, so the wording has to fit the
           person reading it: told "sent to Admin for approval", an admin was
@@ -641,6 +650,7 @@ function Finalize({ comp, order, f, user, navigate }) {
           </div>
         </div>
       )}
+      {failed && <p role="alert" className="text-[12.5px] mb-3" style={{ color: '#dc2626' }}>{failed}</p>}
       {notDue && (
         <p role="note" className="text-[12.5px] mb-3" style={{ color: T.warn }}>
           {order.completedDates?.typer ? 'Typing is already complete on this order.' : 'Typing cannot be submitted yet: an earlier stage of this order is not complete.'}
@@ -654,7 +664,7 @@ function Finalize({ comp, order, f, user, navigate }) {
       <div className="flex items-center gap-2 flex-wrap">
         <GhostButton icon={FileText} onClick={() => setShowDoc(true)}>Generate Commitment Document</GhostButton>
         <AccentButton icon={Send} disabled={!ready || submitting || notDue || !!uploading} onClick={submit}>
-          {submitting ? 'Generating…' : isAdmin ? 'Mark typing complete' : 'Submit'}
+          {submitting ? 'Generating…' : label}
         </AccentButton>
       </div>
     </div>
