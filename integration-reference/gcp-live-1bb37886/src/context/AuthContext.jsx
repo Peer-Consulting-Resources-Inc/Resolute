@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { stopUploads } from '../lib/uploads'
+import { dropLienDrafts } from '../lib/lienDrafts'
 import { isAuthConfigured, authConfigError, backendName, getCurrentUser, signIn, signOut, onAuthChange, onPasswordRecovery, updatePassword as backendUpdatePassword } from '../lib/backend'
 import { DEMO_USER } from '../data/demoData'
 
@@ -120,6 +121,7 @@ export function AuthProvider({ children }) {
   useEffect(() => stopUploads, [user?.id])
 
   const logout = async () => {
+    if (user) dropLienDrafts(user.id || user.email)
     if (isAuthConfigured && !user?.demo) await signOut()
     setUser(null)
   }

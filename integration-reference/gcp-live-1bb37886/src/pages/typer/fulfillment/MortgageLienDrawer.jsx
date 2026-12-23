@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { DownloadCloud, Link2, Plus } from 'lucide-react'
 import { Drawer, Label, TextInput, DateInput, MoneyInput, GhostButton, AccentButton, RoundBtn, ClausePreview, T } from './ui'
 import { mortgageClause, emptyLien, makeAssignment, uid } from '../../../data/fulfillment'
+import { hasBadDate } from '../../../components/DateInput'
+import { fmtInstant } from '../../../lib/dates'
+import { dropLienDraft, keepLienDraft, readLienDraft } from '../../../lib/lienDrafts'
 
 // Two-up field grid helper.
 const Pair = ({ children }) => <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
@@ -78,22 +81,73 @@ function AssignmentList({ items, onChange }) {
 
 // Mortgage Lien drawer (§2.5). Edits a lien object; Save writes it back to the
 // requirement row. Live clause preview renders the fixed-language §2.9 template.
-export default function MortgageLienDrawer({ open, onClose, lien, state, onSave, hasPayoff }) {
-  const [draft, setDraft] = useState(lien || emptyLien())
-  useEffect(() => { if (open) setDraft(lien || emptyLien()) }, [open, lien])
+// What is typed is also kept on this computer under `draftKey` until it is saved
+// or discarded, and offered when the same lien is opened again.
+export default function MortgageLienDrawer({ open, onClose, draftKey, lien, state, onSave, hasPayoff }) {
+  const [draft, setDraft] = useState(emptyLien)
+  const [base, setBase] = useState(draft)          // the lien as it was opened
+  const [kept, setKept] = useState(null)           // unsaved changes found: waiting for the answer
+  const [asking, setAsking] = useState(false)      // closing with unsaved changes
+  const [shown, setShown] = useState(null)
+  const form = useRef(null)
+
+  // Another lien is opened: start from it. Not when the same one is merely passed
+  // again, which would throw away what is being typed.
+  const opened = open ? draftKey : null
+  if (opened !== shown) {
+    setShown(opened)
+    if (opened) {
+      const start = { ...emptyLien(), ...lien }, found = readLienDraft(opened)
+      setDraft(start); setBase(start); setAsking(false)
+      setKept(found && JSON.stringify({ ...emptyLien(), ...found.draft }) !== JSON.stringify(start) ? found : null)
+    }
+  }
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base)
+  useEffect(() => {
+    if (!open || kept) return
+    if (dirty) keepLienDraft(draftKey, draft)
+    else dropLienDraft(draftKey)
+  }, [open, kept, dirty, draftKey, draft])
 
   const set = (k, val) => setDraft(d => ({ ...d, [k]: val }))
-  const save = () => { onSave(draft); onClose() }
+  const save = () => {
+    if (hasBadDate(form.current)) return setAsking(false)
+    dropLienDraft(draftKey); onSave(draft); onClose()
+  }
+  const discard = () => { dropLienDraft(draftKey); onClose() }
+  const close = () => (dirty ? setAsking(true) : onClose())
+
+  if (kept) return (
+    <Drawer open={open} onClose={onClose} title="Mortgage Lien" subtitle="MTGX01 — Mortgage Payoff">
+      <div className="rounded-lg p-3.5" style={{ background: 'rgba(196,164,78,0.12)', border: `1px solid ${T.border}` }}>
+        <div className="text-[13px] font-semibold" style={{ color: T.text }}>There are unsaved changes to this mortgage</div>
+        <p className="text-[12.5px] mt-1 mb-3" style={{ color: T.muted }}>Typed on this computer, last on {fmtInstant(kept.savedAt)}. They are not in the order yet.</p>
+        <div className="flex items-center gap-2">
+          <AccentButton onClick={() => { setDraft({ ...emptyLien(), ...kept.draft }); setKept(null) }}>Restore unsaved changes</AccentButton>
+          <GhostButton onClick={() => { dropLienDraft(draftKey); setKept(null) }}>Discard</GhostButton>
+        </div>
+      </div>
+    </Drawer>
+  )
 
   return (
-    <Drawer open={open} onClose={onClose} title="Mortgage Lien" subtitle="MTGX01 — Mortgage Payoff"
-      footer={
+    <Drawer open={open} onClose={close} title="Mortgage Lien" subtitle="MTGX01 — Mortgage Payoff"
+      footer={asking ? (
+        <div role="alertdialog" aria-label="Unsaved changes">
+          <div className="text-[12.5px] mb-2" style={{ color: T.text }}>This mortgage has unsaved changes. Save them to the requirement?</div>
+          <div className="flex items-center justify-end gap-2">
+            <GhostButton onClick={() => setAsking(false)} autoFocus>Keep editing</GhostButton>
+            <GhostButton onClick={discard}>Discard changes</GhostButton>
+            <AccentButton onClick={save}>Save</AccentButton>
+          </div>
+        </div>
+      ) : (
         <div className="flex items-center justify-end gap-2">
-          <GhostButton onClick={onClose}>Cancel</GhostButton>
+          <GhostButton onClick={close}>Cancel</GhostButton>
           <AccentButton onClick={save}>Save to Requirement</AccentButton>
         </div>
-      }>
-      <div className="space-y-4">
+      )}>
+      <div className="space-y-4" ref={form}>
         <GhostButton icon={DownloadCloud} disabled={!hasPayoff}
           className={!hasPayoff ? 'opacity-40 cursor-not-allowed' : ''}
           title={hasPayoff ? 'Import values from payoff statement' : 'No payoff on file'}>

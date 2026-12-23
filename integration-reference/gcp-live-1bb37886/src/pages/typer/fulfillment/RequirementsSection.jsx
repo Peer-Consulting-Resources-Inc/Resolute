@@ -1,9 +1,12 @@
 import React, { useState } from 'react'
 import ClauseList from './ClauseList'
 import MortgageLienDrawer from './MortgageLienDrawer'
+import { useAuth } from '../../../context/AuthContext'
+import { lienDraftKey } from '../../../lib/lienDrafts'
 import { requirementText, emptyLien, uid } from '../../../data/fulfillment'
 
-export default function RequirementsSection({ requirements, noneFlag, county, state, hasPayoff, onChange, onToggleNone }) {
+export default function RequirementsSection({ orderId, requirements, noneFlag, county, state, hasPayoff, onChange, onToggleNone }) {
+  const { user } = useAuth()
   const [openId, setOpenId] = useState(null)
   const openItem = requirements.find(r => r.id === openId)
 
@@ -22,7 +25,7 @@ export default function RequirementsSection({ requirements, noneFlag, county, st
         onOpenDrawer={item => setOpenId(item.id)} />
       <MortgageLienDrawer
         open={!!openItem} onClose={() => setOpenId(null)}
-        lien={openItem?.lien} state={state} hasPayoff={hasPayoff}
+        draftKey={lienDraftKey(user?.id || user?.email, orderId, openId)} lien={openItem?.lien} state={state} hasPayoff={hasPayoff}
         onSave={lien => onChange(requirements.map(r => r.id === openId ? { ...r, lien, overridden: false } : r))} />
     </>
   )

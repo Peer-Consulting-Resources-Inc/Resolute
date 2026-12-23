@@ -201,7 +201,7 @@ function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate 
         {/* 13 — Commitment Requirements */}
         <Section n={13} title="Commitment Requirements" done={comp.items[7].done} id="requirements"
           instruction="Schedule B-I. Edit, reorder, or remove. Mortgage payoffs use the Mortgage Lien drawer.">
-          <RequirementsSection
+          <RequirementsSection orderId={order.id}
             requirements={f.requirements} noneFlag={f.requirementsNone} county={f.meta.county} state={f.meta.state} hasPayoff={false}
             onChange={requirements => set(d => ({ ...d, requirements }))}
             onToggleNone={v => set(d => ({ ...d, requirementsNone: v }))} />

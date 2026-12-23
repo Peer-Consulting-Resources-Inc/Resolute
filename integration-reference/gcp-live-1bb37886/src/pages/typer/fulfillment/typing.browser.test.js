@@ -107,3 +107,51 @@ describe.skipIf(!browserHere)('an amount', () => {
     expect(await page.getByText('$2,619.00').count()).toBeGreaterThan(0)      // 150 + 10 - 10 + 2,469
   }, 20000)
 })
+
+describe.skipIf(!browserHere)('unsaved changes in the mortgage drawer', () => {
+  const drafts = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('lienDraft')).length)
+  const editFirst = async (page) => { await page.getByText('Edit values').first().click(); const d = page.getByRole('dialog', { name: 'Mortgage Lien' }); await d.waitFor(); return d }
+  const gone = (d) => d.waitFor({ state: 'detached' })
+  const lien = async (page) => (await saved(page)).requirements[2].lien
+
+  it('are asked about on closing, whichever way it is closed; untouched it just closes', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    let d = await editFirst(page)
+    await page.keyboard.press('Escape'); await gone(d)
+    d = await editFirst(page)
+    const lender = field(d, 'Lender')
+    await lender.fill('Third Bank')
+    for (const close of [() => page.keyboard.press('Escape'), () => page.mouse.click(20, 400), () => d.getByLabel('Close drawer').click(), () => d.getByRole('button', { name: 'Cancel' }).click()]) {
+      await close(); await page.getByRole('button', { name: 'Keep editing' }).click()
+      expect(await lender.inputValue()).toBe('Third Bank')
+    }
+    expect(await drafts(page)).toBe(1)
+    await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Discard changes' }).click(); await gone(d)
+    expect([await drafts(page), (await lien(page))?.lender ?? 'First Bank']).toEqual([0, 'First Bank'])
+    d = await editFirst(page); expect(await field(d, 'Lender').inputValue()).toBe('First Bank')
+    await field(d, 'Lender').fill('Fourth Bank')
+    await field(d, 'Date Recorded').fill('0230'); await d.getByRole('button', { name: 'Save to Requirement' }).click()
+    expect(await focused(page)).toBe('Date Recorded')                          // an unfinished date is not dropped unseen
+    await field(d, 'Date Recorded').fill('02/03/2020'); await d.getByRole('button', { name: 'Save to Requirement' }).click(); await gone(d)
+    expect(await lien(page)).toMatchObject({ lender: 'Fourth Bank', dateRecorded: '2020-02-03' })
+    expect([await drafts(page), page.problems]).toEqual([0, []])
+  }, 30000)
+
+  it('survive a closed page, also of a new mortgage, and are offered on reopening', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    let d = await newMortgage(page)
+    await page.keyboard.type('New Bank'); await field(d, 'Amount').fill('5000')
+    page.keep = await saved(page)
+    expect(page.keep.requirements.at(-1).lien.lender).toBe('')
+    await page.start()
+    const last = () => page.getByText('Edit values').nth(1)
+    await last().click(); d = page.getByRole('dialog', { name: 'Mortgage Lien' })
+    await d.getByText(/Typed on this computer, last on \d\d\/\d\d\/\d{4} \d{1,2}:\d\d [AP]M/).waitFor()
+    await d.getByLabel('Close drawer').click(); await gone(d); expect(await drafts(page)).toBe(1)      // no answer: still kept
+    await last().click(); await d.getByRole('button', { name: 'Restore unsaved changes' }).click()
+    expect([await field(d, 'Lender').inputValue(), await field(d, 'Amount').inputValue()]).toEqual(['New Bank', '5,000'])
+    await d.getByRole('button', { name: 'Save to Requirement' }).click(); await gone(d)
+    expect((await saved(page)).requirements.at(-1).lien).toMatchObject({ lender: 'New Bank', amount: '5000' })
+    expect([await drafts(page), page.problems]).toEqual([0, []])
+  }, 30000)
+})

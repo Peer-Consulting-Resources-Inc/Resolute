@@ -50,7 +50,7 @@ async function bundle() {
   return out.outputFiles[0].text
 }
 
-const HTML = '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><style>.hidden{display:none}.absolute{position:absolute}.fixed{position:fixed}.relative{position:relative}.inset-0{inset:0}</style><div id="root"></div>'
+const HTML = '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><style>.hidden{display:none}.absolute{position:absolute}.fixed{position:fixed}.relative{position:relative}.inset-0{inset:0}.top-0{top:0}.right-0{right:0}.h-full{height:100%}.flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1;min-height:0}.overflow-y-auto{overflow-y:auto}</style><div id="root"></div>'
 const serve = () => new Promise((resolve) => {
   const s = http.createServer((_q, r) => r.setHeader('content-type', 'text/html').end(HTML))
   s.listen(0, '127.0.0.1', () => resolve(s))
