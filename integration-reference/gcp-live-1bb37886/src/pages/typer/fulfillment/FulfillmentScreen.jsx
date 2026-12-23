@@ -328,6 +328,7 @@ function ImportControl({ order, set }) {
     // Copy structured fields; leave files & meta intact.
     set(d => applyIntakePrefill(order, {
       ...d,
+      intakeFilled: false,           // the copied requirements name nobody yet
       meta: { ...d.meta, recordOwner: src.meta.recordOwner, productType: src.meta.productType, searchDate: src.meta.searchDate },
       parcels: src.parcels.map(p => ({ ...p, id: uid() })),
       deeds: src.deeds.map(x => ({ ...x, id: uid() })),

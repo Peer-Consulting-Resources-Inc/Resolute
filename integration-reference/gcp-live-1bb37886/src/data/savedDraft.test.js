@@ -119,14 +119,25 @@ describe('seller, buyer and parcel given with the order', () => {
   it('never replace what was typed', () => {
     const typed = structuredClone(SAVED_DRAFT)
     typed.meta.buyer = 'Typed Buyer'; typed.requirements[1].text = typed.requirements[1].text.replace('the Seller of record', 'Typed Seller')
-    expect(hydrateFulfillment(withIntake(given), typed)).toEqual({ ...typed, meta: { ...typed.meta, seller: 'Sam Seller' } })
+    expect(hydrateFulfillment(withIntake(given), typed)).toEqual({ ...typed, intakeFilled: true, meta: { ...typed.meta, seller: 'Sam Seller' } })
     const f = hydrateFulfillment(withIntake(given), SAVED_DRAFT)
     expect(f.parcels).toEqual(SAVED_DRAFT.parcels)
   })
-  it('fill one side when only one is known, and the other later', () => {
-    const f = hydrateFulfillment(withIntake({ buyer: 'Bea Buyer', seller: null }), untouched(SAVED_ORDER))
-    expect(deedText(f)).toContain('Deed from the Seller of record to Bea Buyer')
-    expect(deedText(hydrateFulfillment(withIntake(given), f))).toContain('Deed from Sam Seller to Bea Buyer')
+  it('fill one side when only one is known', () => {
+    expect(deedText(hydrateFulfillment(withIntake({ buyer: 'Bea Buyer', seller: null }), untouched(SAVED_ORDER)))).toContain('Deed from the Seller of record to Bea Buyer')
+  })
+  it('fill once: what is cleared or worded differently afterwards stays that way', () => {
+    const order = withIntake(given), f = hydrateFulfillment(order, untouched(SAVED_ORDER))
+    f.parcels = [{ ...f.parcels[0], value: '' }]
+    f.requirements = f.requirements.map(r => ({ ...r, ...(r.text && { text: r.text.replace('Bea Buyer', 'the Proposed Insured') }) }))
+    expect(hydrateFulfillment(order, structuredClone(f))).toEqual(f)
+    expect(completeness(hydrateFulfillment(order, f)).items[0].done).toBe(false)
+  })
+  it('name a party of a combined order only when it is the same for every property', () => {
+    const rows = [{ n: 1, parcelId: 'A', buyer: 'Bea Buyer', seller: 'Sam Seller' }, { n: 2, parcelId: 'B', buyer: 'Bea Buyer', seller: 'Pat Poe' }]
+    const f = makeDefaultFulfillment(withIntake({ ...given, lineItems: rows }))
+    expect([f.meta.buyer, f.meta.seller, deedText(f), f.parcels.map(p => p.value)])
+      .toEqual(['Bea Buyer', 'the Seller of record', 'Duly authorized and executed Deed from the Seller of record to Bea Buyer to be executed and recorded at closing.', ['A', 'B']])
   })
   it('give a combined order one row per parcel', () => {
     const f = makeDefaultFulfillment(withIntake({ parcelNumberAPN: 'A', lineItems: [{ n: 1, parcelId: 'A' }, { n: 2, parcelId: null }, { n: 3, parcelId: 'C' }] }))

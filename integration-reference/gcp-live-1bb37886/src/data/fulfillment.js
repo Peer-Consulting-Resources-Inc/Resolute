@@ -362,17 +362,24 @@ export function makeDefaultFulfillment(order = {}) {
 
 // The buyer, seller and parcel numbers given with the order fill the places
 // nobody has typed in: the default wording and blank parcel rows, matched
-// exactly. Anything typed stays, and a commitment whose typing is complete is
-// never changed. Nothing is written by loading; the values are saved with the
-// next edit, and give the same result on every load until then.
+// exactly. Once per draft (`intakeFilled`), so that what the typer clears or words
+// differently afterwards stays that way; and never when typing is complete.
+// Nothing is written by loading: the values are saved with the next edit or on
+// Submit, and give the same result on every load until then.
 export function applyIntakePrefill(order, f) {
-  if (order.completedDates?.typer) return f
+  if (order.completedDates?.typer || f.intakeFilled) return f
   const intake = order.workflow?.intake || {}
   const text = (s) => (typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\s+/g, ' ').trim() : '')
-  const buyer = text(intake.buyer), seller = text(intake.seller)
   const items = lineItemsOf(order)
+  // Several properties in one order: a party only when it is the same for all.
+  const party = (key) => {
+    const names = items.length > 1 ? items.map(p => text(p?.[key])) : [text(intake[key])]
+    return names.every(n => n === names[0]) ? names[0] : ''
+  }
+  const buyer = party('buyer'), seller = party('seller')
   const parcels = (items.length > 1 ? items.map(p => text(p?.parcelId)) : [text(intake.parcelNumberAPN)]).filter(Boolean)
-  const out = { ...f }
+  if (!buyer && !seller && !parcels.length) return f
+  const out = { ...f, intakeFilled: true }
   if (buyer || seller) {
     const sentence = deedRequirementText(seller || NO_SELLER, buyer || NO_BUYER)
     const generated = [NO_SELLER, seller].flatMap(s => [NO_BUYER, buyer].map(b => deedRequirementText(s, b)))
@@ -419,6 +426,7 @@ export function hydrateFulfillment(order = {}, stored) {
     const plain = (x) => x && typeof x === 'object' && !Array.isArray(x)
     if (plain(d) && plain(s)) out[k] = { ...d, ...s }
   }
+  if (!stored.intakeFilled) delete out.intakeFilled      // that is the default's: this draft was not filled yet
   return applyIntakePrefill(order, withoutInventedPlace(order, out))
 }
 
