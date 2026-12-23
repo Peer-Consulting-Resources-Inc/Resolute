@@ -75,3 +75,35 @@ describe.skipIf(!browserHere)('the mortgage drawer from the keyboard', () => {
     expect(page.problems).toEqual([])
   }, 20000)
 })
+
+describe.skipIf(!browserHere)('an amount', () => {
+  it('shows thousands separators while it is typed, keeps the caret, and is stored plain', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    const judgment = () => page.evaluate(() => window.stored.judgments[0].amount)
+    const amount = field(page.locator('div', { has: page.getByText('Case No.', { exact: true }) }).last().locator('xpath=ancestor::div[.//span[normalize-space(.)="Amount"]][1]'), 'Amount')
+    const now = () => amount.evaluate((e) => `${e.value.slice(0, e.selectionStart)}|${e.value.slice(e.selectionStart)}`)
+    expect(await amount.inputValue()).toBe('1,250.5')
+    await amount.fill(''); await amount.focus()
+    await page.keyboard.type('1250000.00'); expect(await now()).toBe('1,250,000.00|')
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowLeft')
+    await page.keyboard.type('9'); expect(await now()).toBe('12,509|,000.00')
+    await page.keyboard.press('Backspace'); expect(await now()).toBe('1,250|,000.00')
+    await page.keyboard.press('Delete'); expect(await now()).toBe('125,0|00.00')
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('Home'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Backspace'); expect(await now()).toBe('12|,000.00')
+    await saved(page); expect(await judgment()).toBe('12000.00')
+    expect(page.problems).toEqual([])
+  }, 20000)
+
+  it('in the charges is typed without losing the field after each key', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    await page.getByRole('button', { name: 'Add Cost' }).click()
+    const row = page.locator('button[title="Remove"]').last().locator('xpath=..')
+    const [type, cost, units] = [0, 1, 2].map((i) => row.locator('input').nth(i))
+    await type.click({ clickCount: 3 }); await page.keyboard.type('Courier'); await page.keyboard.press('Tab')
+    await page.keyboard.type('1234.5'); await page.keyboard.press('Tab'); await page.keyboard.press('End'); await page.keyboard.press('Backspace'); await page.keyboard.type('2')
+    expect([await type.inputValue(), await cost.inputValue(), await units.inputValue()]).toEqual(['Courier', '1,234.5', '2'])
+    expect((await saved(page)).invoice.additionalCosts.at(-1)).toMatchObject({ type: 'Courier', costPerUnit: '1234.5', units: '2' })
+    expect(await page.getByText('$2,619.00').count()).toBeGreaterThan(0)      // 150 + 10 - 10 + 2,469
+  }, 20000)
+})

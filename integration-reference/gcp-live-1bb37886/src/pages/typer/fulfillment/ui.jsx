@@ -3,6 +3,7 @@
 import React, { useRef, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Minus, X, GripVertical, ChevronUp, ChevronDown } from 'lucide-react'
+import { showMoney, typeMoney } from '../../../lib/moneyInput'
 import DateField, { TimeInput as TimeField } from '../../../components/DateInput'
 
 export const T = {
@@ -86,15 +87,21 @@ const typedProps = { onFocus: focusOn, onBlur: focusOff, style: baseInput, class
 export const DateInput = (props) => <DateField {...typedProps} {...props} />
 export const TimeInput = (props) => <TimeField {...typedProps} {...props} />
 
-// Currency input — formats nothing live, stores raw number string.
+// Currency input — shows thousands separators, stores the plain number string.
 export function MoneyInput({ value, onChange, ...rest }) {
   return (
     <div className="relative">
       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] pointer-events-none" style={{ color: T.faint }}>$</span>
       <input
-        value={value ?? ''}
-        onChange={e => onChange?.(e.target.value.replace(/[^0-9.]/g, ''))}
-        inputMode="decimal"
+        value={showMoney(value)}
+        onChange={e => {
+          const el = e.target
+          const next = typeMoney(showMoney(value), el.value, el.selectionStart, e.nativeEvent.inputType === 'deleteContentForward')
+          el.value = next.shown   // what the next render shows, so the caret set here stays
+          el.setSelectionRange(next.caret, next.caret)
+          onChange?.(next.stored)
+        }}
+        inputMode="decimal" data-no-case
         onFocus={focusOn} onBlur={focusOff}
         className="w-full pl-6 pr-2.5 py-1.5 text-[13px] tabular-nums transition-colors"
         style={{ ...baseInput }}
