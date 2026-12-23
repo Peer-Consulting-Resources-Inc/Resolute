@@ -335,7 +335,7 @@ function ImportControl({ order, set }) {
       judgments: (src.judgments || []).map(x => ({ ...x, id: uid() })),
       namesSearched: (src.namesSearched || []).map(x => ({ ...x, id: uid() })),
       additionalInfo: (src.additionalInfo || []).map(x => ({ ...x, id: uid() })),
-      requirements: importedRequirements(src),
+      requirements: importedRequirements(src, order.county),
       exceptions: src.exceptions.map(x => ({ ...x, id: uid() })),
     }))
   }

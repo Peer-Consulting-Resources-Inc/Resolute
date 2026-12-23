@@ -34,7 +34,7 @@ function ListField({ title, items, onChange, placeholder, emptyText }) {
   )
 }
 
-// Structured assignment repeater (assignor/assignee/dates/book/page).
+// Structured assignment repeater (assignor/assignee/dates/book/page/instrument).
 function AssignmentList({ items, onChange }) {
   const add = () => onChange([...items, makeAssignment()])
   const set = (id, patch) => onChange(items.map(i => i.id === id ? { ...i, ...patch } : i))
@@ -63,9 +63,10 @@ function AssignmentList({ items, onChange }) {
                 <div><Label>Dated Date</Label><DateInput value={a.datedDate} onChange={v => set(a.id, { datedDate: v })} /></div>
                 <div><Label>Rec Date</Label><DateInput value={a.recDate} onChange={v => set(a.id, { recDate: v })} /></div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-2">
                 <div><Label>Book</Label><TextInput value={a.book} onChange={v => set(a.id, { book: v })} numeric /></div>
                 <div><Label>Page</Label><TextInput value={a.page} onChange={v => set(a.id, { page: v })} numeric /></div>
+                <div><Label>Instrument #</Label><TextInput value={a.instrument} onChange={v => set(a.id, { instrument: v })} numeric /></div>
               </div>
             </div>
           ))}
@@ -77,7 +78,7 @@ function AssignmentList({ items, onChange }) {
 
 // Mortgage Lien drawer (§2.5). Edits a lien object; Save writes it back to the
 // requirement row. Live clause preview renders the fixed-language §2.9 template.
-export default function MortgageLienDrawer({ open, onClose, lien, onSave, hasPayoff }) {
+export default function MortgageLienDrawer({ open, onClose, lien, state, onSave, hasPayoff }) {
   const [draft, setDraft] = useState(lien || emptyLien())
   useEffect(() => { if (open) setDraft(lien || emptyLien()) }, [open, lien])
 
@@ -138,10 +139,10 @@ export default function MortgageLienDrawer({ open, onClose, lien, onSave, hasPay
         <div className="h-px" style={{ background: T.borderSoft }} />
         <AssignmentList items={draft.assignments || []} onChange={v => set('assignments', v)} />
         <ListField title="Subordinations" items={draft.subordinations || []} onChange={v => set('subordinations', v)}
-          placeholder="Subordinated to … recorded in Book/Page …" emptyText="No subordinations added." />
+          placeholder="Subordinated to … recorded in Book/Page or Instrument # …" emptyText="No subordinations added." />
 
         <div className="h-px" style={{ background: T.borderSoft }} />
-        <ClausePreview text={mortgageClause(draft)} label="Generated requirement" />
+        <ClausePreview text={mortgageClause(draft, state)} label="Generated requirement" />
       </div>
     </Drawer>
   )

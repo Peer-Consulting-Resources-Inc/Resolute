@@ -2,7 +2,7 @@
 // except for the changes listed here -- each one asked for.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { completeness, hydrateFulfillment, importedRequirements, makeDefaultFulfillment, mortgageClause, titleVestingAuto, vestingText } from './fulfillment'
+import { clauseHasContent, completeness, hydrateFulfillment, importedRequirements, makeDefaultFulfillment, mortgageClause, requirementText, titleVestingAuto, vestingText } from './fulfillment'
 import { buildCommitmentHtml } from '../components/CommitmentDocument'
 import { commitmentDocDefinition } from '../lib/commitmentPdf'
 import { SAVED_ORDER, SAVED_DRAFT, printedHtml, printedPdf } from '../test/savedDraft'
@@ -71,6 +71,15 @@ describe('how a record is cited', () => {
     expect(titleVestingAuto({}, 'Greenville', 'SC')).toBe('')
     expect(vestingText({ deeds: [{ grantee: 'A', instrument: '5' }], titleVesting: { isAuto: false, text: 'Typed.' } })).toBe('Typed.')
   })
+  it('in a mortgage and its assignments', () => {
+    for (const [r, text] of CASES) expect(cited(r, (x) => mortgageClause({ dateRecorded: '2020-01-02', county: 'Greenville', ...x }, 'SC'))).toBe(text)
+    const assigned = (a) => mortgageClause({ assignments: [{ assignor: 'A', assignee: 'B', ...a }] }, 'SC').split('released. ')[1]
+    expect([{}, { book: '1', page: '2' }, { book: '1' }, { instrument: '9' }, { book: '1', page: '2', instrument: '9' }].map(assigned))
+      .toEqual(['Assigned by A to B.', 'Assigned by A to B in Book 1, Page 2.', 'Assigned by A to B in Book 1, Page —.', 'Assigned by A to B as Instrument # 9.', 'Assigned by A to B in Book 1, Page 2, Instrument # 9.'])
+    const only = { kind: 'mortgage', lien: { assignments: [{ instrument: '9' }] } }
+    expect([clauseHasContent(only), requirementText(only, 'SC')]).toEqual([true, expect.stringContaining('as Instrument # 9.')])
+    expect(requirementText({ ...only, overridden: true, overrideText: 'Typed.' })).toBe('Typed.')
+  })
 })
 
 describe('seller, buyer and parcel given with the order', () => {
@@ -122,6 +131,7 @@ describe('seller, buyer and parcel given with the order', () => {
     expect(JSON.stringify(copied)).not.toMatch(/Sam Seller|Bea Buyer/)
     expect(anon(copied)).toEqual(anon(untouched(SAVED_ORDER).requirements))
     expect(anon(importedRequirements(SAVED_DRAFT))).toEqual(anon(SAVED_DRAFT.requirements))
+    expect(importedRequirements(SAVED_DRAFT, 'Orleans').map(r => r.lien?.county)).toEqual([undefined, undefined, 'Orleans', 'Orleans'])
   })
 })
 

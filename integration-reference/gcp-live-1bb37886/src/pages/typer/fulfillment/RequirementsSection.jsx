@@ -22,7 +22,7 @@ export default function RequirementsSection({ requirements, noneFlag, county, st
         onOpenDrawer={item => setOpenId(item.id)} />
       <MortgageLienDrawer
         open={!!openItem} onClose={() => setOpenId(null)}
-        lien={openItem?.lien} hasPayoff={hasPayoff}
+        lien={openItem?.lien} state={state} hasPayoff={hasPayoff}
         onSave={lien => onChange(requirements.map(r => r.id === openId ? { ...r, lien, overridden: false } : r))} />
     </>
   )

@@ -156,7 +156,7 @@ export function commitmentDocDefinition(order, f, logo) {
     dataTable(
       [{ label: 'Deed', width: 62 }, { label: 'Grantor', width: '*' }, { label: 'Grantee', width: '*' },
        { label: 'Dated', width: 58, align: 'right' }, { label: 'Recorded', width: 58, align: 'right' },
-       { label: 'Rec Info', width: 66, align: 'right' }],
+       { label: 'Rec Info', width: 84, align: 'right' }],
       deedRows, 'No deeds recorded.'),
 
     heading('Legal Description'),

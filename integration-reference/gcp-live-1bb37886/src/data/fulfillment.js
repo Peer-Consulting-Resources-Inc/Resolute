@@ -34,7 +34,7 @@ export const makeDeed = () => ({
   comments: '',
 })
 
-export const makeAssignment = () => ({ id: uid(), assignor: '', assignee: '', datedDate: '', recDate: '', book: '', page: '' })
+export const makeAssignment = () => ({ id: uid(), assignor: '', assignee: '', datedDate: '', recDate: '', book: '', page: '', instrument: '' })
 
 export const emptyLien = (county = '') => ({
   borrower: '', trustee: '', lender: '', mortgagor: '',
@@ -75,8 +75,8 @@ export const recInfo = ({ book, page, instrument, documentNo, certOfTitle } = {}
 
 // The same in a sentence. Book and Page are what a clause expects, so a missing
 // one shows as a gap -- unless the record is known by its instrument number alone.
-const recPhrase = (r = {}) => {
-  if (any(r.instrument) && !any(r.book, r.page)) return `as Instrument # ${r.instrument}`
+const recPhrase = (r = {}, paged = any(r.book, r.page)) => {
+  if (any(r.instrument) && !paged) return `as Instrument # ${r.instrument}`
   return `in Book ${v(r.book, 'book')}, Page ${v(r.page, 'page')}${any(r.instrument) ? `, Instrument # ${r.instrument}` : ''}`
 }
 
@@ -90,9 +90,9 @@ export function mortgageClause(lien = {}, state) {
     `A mortgage by ${v(lien.mortgagor, 'mortgagor')} to ${v(lien.lender, 'lender')} ` +
     `dated ${vd(lien.dateOfMortgage, 'date of mortgage')} in the original principal amount of ` +
     `${va(lien.amount, 'amount')} and recorded on ${vd(lien.dateRecorded, 'date recorded')} ` +
-    `in Book ${v(lien.book, 'book')}, Page ${v(lien.page, 'page')} in the official records of ` +
+    `${recPhrase(lien)} in the official records of ` +
     `${countyLabel(lien.county, state) || `${tok('county')} County`} Register of Deeds, to be paid with proceeds of loan and released.`
-  const asg = (lien.assignments || []).filter(a => a.assignor || a.assignee)
+  const asg = (lien.assignments || []).filter(a => any(a.assignor, a.assignee, a.instrument))
   const sub = (lien.subordinations || []).filter(a => a.text && a.text.trim())
   asg.forEach(a => { s += ` ${assignmentSentence(a)}` })
   sub.forEach(a => { s += ` ${a.text.trim().replace(/\.?$/, '.')}` })
@@ -103,7 +103,7 @@ export function assignmentSentence(a = {}) {
   let s = `Assigned by ${v(a.assignor, 'assignor')} to ${v(a.assignee, 'assignee')}`
   if (a.datedDate) s += ` dated ${fmtDate(a.datedDate)}`
   if (a.recDate) s += ` and recorded on ${fmtDate(a.recDate)}`
-  if (a.book || a.page) s += ` in Book ${a.book || '—'}, Page ${a.page || '—'}`
+  if (any(a.book, a.page, a.instrument)) s += ` ${recPhrase({ ...a, book: a.book || '—', page: a.page || '—' }, any(a.book, a.page))}`
   return s + '.'
 }
 
@@ -192,7 +192,7 @@ export function clauseHasContent(it = {}) {
       return any(l.mortgagor, l.lender, l.borrower, l.trustee, l.instrumentName, l.amount,
                  l.book, l.page, l.instrument, l.docNo, l.certOfTitle,
                  l.dateOfMortgage, l.dateRecorded, l.maturityDate)
-        || (l.assignments || []).some(a => any(a.assignor, a.assignee, a.book, a.page))
+        || (l.assignments || []).some(a => any(a.assignor, a.assignee, a.book, a.page, a.instrument))
         || (l.subordinations || []).some(x => any(x.text))
     }
     case 'platmaps': return (it.maps || []).some(m => any(m.date, m.book, m.page))
@@ -343,10 +343,10 @@ export function applyIntakePrefill(order, f) {
 /** A party as saved, or as given with the order while the draft names nobody. */
 export const partyName = (saved, given) => ((saved === NO_BUYER || saved === NO_SELLER) && given ? given : saved)
 
-// Requirements copied from another order: its parties are not this order's.
-export const importedRequirements = (src) => {
+// Requirements copied from another order: its parties and county are not this order's.
+export const importedRequirements = (src, county) => {
   const theirs = [NO_SELLER, src.meta?.seller].flatMap(s => [NO_BUYER, src.meta?.buyer].map(b => deedRequirementText(s, b)))
-  return src.requirements.map(r => ({ ...r, id: uid(), ...(theirs.includes(r.text) && { text: deedRequirementText(NO_SELLER, NO_BUYER) }) }))
+  return src.requirements.map(r => ({ ...r, id: uid(), ...(r.lien && county && { lien: { ...r.lien, county } }), ...(theirs.includes(r.text) && { text: deedRequirementText(NO_SELLER, NO_BUYER) }) }))
 }
 
 // Merge a stored row over the default shape.
