@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useRef } from 'react'
 import { Plus } from 'lucide-react'
 import { Drawer, Label, TextInput, TextArea, DateInput, GhostButton, AccentButton, RoundBtn, ClausePreview, T } from './ui'
-import { surveyClause, platmapsClause, easementClause, exceptionText, uid } from '../../../data/fulfillment'
+import { exceptionText, uid, withEntryText } from '../../../data/fulfillment'
+import { hasBadDate } from '../../../components/DateInput'
 
 const Pair = ({ children }) => <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
 
@@ -9,23 +10,27 @@ const META = {
   survey:   { title: 'Survey / Encroachment', sub: 'ENCX01 — Facts Disclosed by Survey' },
   platmaps: { title: 'Plat Maps',             sub: 'PLATX01 — Recorded Plat References' },
   easement: { title: 'Easement',              sub: 'ESMTX01 — Recorded Easement' },
+  entry:    { title: 'Exception',             sub: 'Schedule B-II' },
 }
 
 // Structured drawer for typed Commitment Exceptions (§2.4 item 10 / §2.5).
 export default function ExceptionDrawer({ open, onClose, exception, onSave }) {
   const [draft, setDraft] = useState(exception)
-  useEffect(() => { if (open) setDraft(exception) }, [open, exception])
+  const [shown, setShown] = useState(null)
+  const form = useRef(null)
+  // Another exception is opened: start from it (not when the same one is passed again).
+  const opened = open ? exception.id : null
+  if (opened !== shown) { setShown(opened); if (opened) setDraft(exception) }
   if (!draft) return null
 
   const set = (k, val) => setDraft(d => ({ ...d, [k]: val }))
-  const save = () => { onSave(draft); onClose() }
+  const save = () => {
+    if (hasBadDate(form.current)) return
+    onSave(draft.kind === 'entry' ? withEntryText(draft) : draft); onClose()
+  }
   const meta = META[draft.kind] || { title: 'Exception', sub: '' }
 
-  const preview =
-    draft.kind === 'survey'   ? surveyClause(draft)
-  : draft.kind === 'platmaps' ? platmapsClause(draft.maps)
-  : draft.kind === 'easement' ? easementClause(draft)
-  : exceptionText(draft)
+  const preview = exceptionText({ ...draft, overridden: false }) || 'Nothing is printed until details are added.'
 
   // Plat-map sub-records.
   const maps = draft.maps || []
@@ -41,7 +46,22 @@ export default function ExceptionDrawer({ open, onClose, exception, onSave }) {
           <AccentButton onClick={save}>Save to Exception</AccentButton>
         </div>
       }>
-      <div className="space-y-4">
+      <div className="space-y-4" ref={form}>
+        {draft.kind === 'entry' && (
+          <>
+            <div><Label>Heading</Label><TextInput value={draft.heading} onChange={v => set('heading', v)} placeholder="Heading" /></div>
+            <Pair>
+              <div><Label hint="optional">Recorded Date</Label><DateInput value={draft.recordedDate} onChange={v => set('recordedDate', v)} /></div>
+              <div><Label hint="optional">Instrument #</Label><TextInput value={draft.instrument} onChange={v => set('instrument', v)} numeric /></div>
+            </Pair>
+            <Pair>
+              <div><Label hint="optional">Book</Label><TextInput value={draft.book} onChange={v => set('book', v)} numeric /></div>
+              <div><Label hint="optional">Page</Label><TextInput value={draft.page} onChange={v => set('page', v)} numeric /></div>
+            </Pair>
+            <div><Label hint="line breaks are kept">Notes</Label><TextArea value={draft.notes} onChange={v => set('notes', v)} rows={5} placeholder="Notes" /></div>
+          </>
+        )}
+
         {draft.kind === 'survey' && (
           <>
             <Pair>

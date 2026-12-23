@@ -161,6 +161,29 @@ export function titleVestingAuto(deed = {}, county = '', state) {
     `${vd(deed.recordedDate, 'recorded date')} ${recPhrase(deed)}.`
 }
 
+// Quick entries (Schedule B-II): a heading, where it is recorded and notes, all as
+// typed. Neutral headings only -- the standard wording is Resolute's to give.
+export const ENTRY_TYPES = [
+  { type: 'platmap', heading: 'Plat Map' }, { type: 'easement', heading: 'Easement' }, { type: 'noccr', heading: 'No CC&Rs' },
+  { type: 'row', heading: 'Right of Way' }, { type: 'other', heading: '' },
+]
+export function entryText(e = {}) {
+  const t = (x) => String(x ?? '').trim()
+  const where = [t(e.book) && `Book ${t(e.book)}`, t(e.page) && `Page ${t(e.page)}`, t(e.instrument) && `Instrument # ${t(e.instrument)}`].filter(Boolean)
+  const recorded = e.recordedDate || where.length
+    ? `Recorded${e.recordedDate ? ` ${fmtDate(e.recordedDate)}` : ''}${where.length ? ` ${t(e.book) || t(e.page) ? 'in' : 'as'} ${where.join(', ')}` : ''}.` : ''
+  const notes = String(e.notes ?? '').replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+  // A heading nobody added anything to says nothing yet, except that there are none.
+  if (!recorded && !notes && e.entryType !== 'noccr' && ENTRY_TYPES.some(d => d.type === e.entryType && d.heading === t(e.heading))) return ''
+  return [t(e.heading), recorded, notes].filter(Boolean).join('\n')
+}
+// `text` repeats the entry in words for the previous release, which prints that.
+export const withEntryText = (e) => ({ ...e, text: entryText(e) })
+export const makeEntry = (entryType) => withEntryText({
+  id: uid(), kind: 'entry', entryType, heading: ENTRY_TYPES.find(d => d.type === entryType).heading,
+  recordedDate: '', book: '', page: '', instrument: '', notes: '', overridden: false, overrideText: '',
+})
+
 // Resolve the display/stored text for a requirement or exception row. `state` is
 // the order's: how a county is written depends on it.
 export function requirementText(req, state) {
@@ -174,6 +197,7 @@ export function exceptionText(ex) {
     case 'survey':   return surveyClause(ex)
     case 'platmaps': return platmapsClause(ex.maps)
     case 'easement': return easementClause(ex)
+    case 'entry':    return entryText(ex)
     default:         return ex.text || ''
   }
 }
@@ -221,6 +245,7 @@ export function clauseHasContent(it = {}) {
     case 'platmaps': return (it.maps || []).some(m => any(m.date, m.book, m.page))
     case 'easement': return any(it.recordedDate, it.book, it.page)
     case 'survey':   return any(it.surveyor, it.surveyDate, it.encroachmentDescription)
+    case 'entry':    return any(entryText(it))
     default:         return any(it.text)
   }
 }
@@ -273,8 +298,6 @@ function defaultExceptions() {
       'Any defect, lien, encumbrance, adverse claim, or other matter that first appears in the Public ' +
       'Records or is created, attaches, or is disclosed between the Commitment Date and the date on which ' +
       'all of the Schedule B, Part I-Requirements are met.' },
-    { id: uid(), kind: 'platmaps', maps: [], overridden: false, overrideText: '' },
-    { id: uid(), kind: 'easement', recordedDate: '', book: '', page: '', overridden: false, overrideText: '' },
   ]
 }
 

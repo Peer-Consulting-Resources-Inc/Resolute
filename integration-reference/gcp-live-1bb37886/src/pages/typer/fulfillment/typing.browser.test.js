@@ -251,3 +251,22 @@ describe.skipIf(!browserHere)('names searched', () => {
     expect(await names(page)).toEqual(['A One', 'B Two'])
   }, 20000)
 })
+
+describe.skipIf(!browserHere)('exceptions', () => {
+  it('are added in one click, filled in, and moved up', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    await page.getByRole('button', { name: 'Right of Way' }).click()
+    const d = page.getByRole('dialog', { name: 'Exception' })
+    await d.waitFor(); await page.waitForFunction(() => document.activeElement?.closest('[role=dialog]'))
+    expect(await focused(page)).toBe('Heading')
+    await page.keyboard.press('Tab'); await page.keyboard.type('01022020'); await page.keyboard.press('Tab'); await page.keyboard.type('X1')
+    await field(d, 'Notes').click(); await page.keyboard.type('Line one'); await page.keyboard.press('Enter'); await page.waitForTimeout(900); await page.keyboard.type('Line two')
+    await d.getByRole('button', { name: 'Save to Exception' }).click(); await d.waitFor({ state: 'detached' })
+    const last = page.locator('#exceptions').getByTitle('Move up').last()
+    await last.click()
+    const stored = (await saved(page)).exceptions
+    expect(stored.at(-2)).toMatchObject({ kind: 'entry', entryType: 'row', recordedDate: '2020-01-02', notes: 'Line one\nLine two', text: 'Right of Way\nRecorded 01/02/2020 as Instrument # X1.\nLine one\nLine two' })
+    expect(stored.filter((e) => e.kind !== 'entry')).toEqual(SAVED_DRAFT.exceptions)
+    expect(page.problems).toEqual([])
+  }, 20000)
+})

@@ -9,7 +9,7 @@ import { TextArea, T } from './ui'
 export default function ClauseList({
   items, onChange, resolveText,
   noneFlag, onToggleNone, noneLabel,
-  addOptions, addLabel, onOpenDrawer,
+  addOptions, addLabel, onOpenDrawer, quickOptions = [], hintOf,
 }) {
   const [menu, setMenu] = useState(false)
 
@@ -44,7 +44,7 @@ export default function ClauseList({
                 {/* number + reorder */}
                 <div className="flex flex-col items-center gap-1 pt-0.5 flex-shrink-0">
                   <span className="text-[12px] font-semibold tabular-nums w-5 text-center" style={{ color: T.accentBright }}>{i + 1}</span>
-                  <div className="flex flex-col opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex flex-col">
                     <ReorderBtn icon={ChevronUp} onClick={() => move(i, -1)} disabled={i === 0} title="Move up" />
                     <ReorderBtn icon={ChevronDown} onClick={() => move(i, 1)} disabled={i === items.length - 1} title="Move down" />
                   </div>
@@ -66,6 +66,7 @@ export default function ClauseList({
                     {structured && !it.overridden && (
                       <>
                         <Chip>Structured</Chip>
+                        {hintOf?.(it) && <span className="text-[11px]" style={{ color: T.warn }}>{hintOf(it)}</span>}
                         <RowAct icon={SlidersHorizontal} onClick={() => onOpenDrawer(it)}>Edit values</RowAct>
                         <RowAct icon={Pencil} onClick={() => setItem(it.id, { overridden: true, overrideText: text })}>Override</RowAct>
                       </>
@@ -88,7 +89,14 @@ export default function ClauseList({
       </div>
 
       {/* footer controls */}
-      <div className="flex items-center gap-2 mt-3">
+      <div className="flex items-center gap-2 mt-3 flex-wrap">
+        {quickOptions.map(opt => (
+          <button key={opt.label} onClick={() => add(opt)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] font-medium"
+            style={{ color: T.accentBright, border: `1px solid ${T.border}`, background: 'rgba(36,65,229,0.05)' }}>
+            <Plus className="w-3 h-3" /> {opt.label}
+          </button>
+        ))}
         <div className="relative">
           <button onClick={() => setMenu(m => !m)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors"

@@ -210,8 +210,8 @@ function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate 
         </Section>
 
         {/* 14 — Commitment Exceptions */}
-        <Section n={14} title="Commitment Exceptions" optional
-          instruction="Schedule B-II. Typed exceptions open structured drawers; custom is free text.">
+        <Section id="exceptions" n={14} title="Commitment Exceptions" optional
+          instruction="Schedule B-II. Add a plat map, easement, right of way or other entry; custom is free text.">
           <ExceptionsSection
             exceptions={f.exceptions} noneFlag={f.exceptionsNone}
             onChange={exceptions => set(d => ({ ...d, exceptions }))}
