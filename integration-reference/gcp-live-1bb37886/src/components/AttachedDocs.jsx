@@ -1,6 +1,7 @@
 import React from 'react'
 import { FileText, Eye, Paperclip } from 'lucide-react'
 import { openDocument } from '../lib/backend'
+import { ListFailed } from './FileDrop'
 import { documentsOf, useOrderDocuments } from '../lib/orderDocuments'
 
 /** Documents attached by earlier stages, so they travel with the order to Admin
@@ -13,9 +14,9 @@ export const stageDocuments = (order, listed) => [
 ]
 
 export default function AttachedDocs({ order, className = '' }) {
-  const [listed] = useOrderDocuments(order)
+  const [listed, , failed] = useOrderDocuments(order)
   const items = stageDocuments(order, listed)
-  if (!items.length) return null
+  if (!items.length && !failed) return null
   return (
     <div className={`rounded-xl p-3 ${className}`} style={{ background: '#F9FBFD', border: '1px solid #DDE3EC' }}>
       <div className="flex items-center gap-1.5 mb-2">
@@ -23,6 +24,7 @@ export default function AttachedDocs({ order, className = '' }) {
         <span className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: '#3D5171' }}>Attached Documents</span>
       </div>
       <div className="space-y-1.5">
+        {failed && <ListFailed />}
         {items.map(({ label, file }) => (
           <div key={file.documentId || file.id || label} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg" style={{ background: '#ffffff', border: '1px solid #DDE3EC' }}>
             <FileText className="w-4 h-4 flex-shrink-0" style={{ color: file.type === 'pdf' ? '#dc2626' : '#2441E5' }} />

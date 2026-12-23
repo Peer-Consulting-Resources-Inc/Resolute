@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Routes, Route, useNavigate, useSearchParams, useParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import Layout from '../../components/Layout'
@@ -193,6 +193,8 @@ function OrderDetailPage() {
   // lists (and unlists) them on the order itself.
   const attached = useDocumentsOfKind(order, 'client')
   const clientDocs = attached.documents
+  const current = useRef(null)
+  useEffect(() => { current.current = { order, clientDocs } })
 
   if (!order) return (
     <div className="max-w-lg mx-auto flex flex-col items-center justify-center min-h-[50vh] text-center gap-4">
@@ -218,7 +220,13 @@ function OrderDetailPage() {
     // The GCP provider answers asynchronously (the server decides the mode).
     Promise.resolve(cancelOrder(order.id, user?.name || 'Client')).then(setCancelState)
   }
-  const syncDocs = (next) => { if (!serverDocumentRefs) updateOrder({ ...order, workflow: { ...order.workflow, clientDocs: next } }) }
+  // Only without the server's own list. Files finish one after another, each after
+  // the order changed: `next` is worked out from the order as it is by then.
+  const syncDocs = (next) => {
+    if (serverDocumentRefs) return
+    const now = current.current
+    updateOrder({ ...now.order, workflow: { ...now.order.workflow, clientDocs: next(now.clientDocs) } })
+  }
   const docs = [
     order.workflow?.commitmentDoc && { ...order.workflow.commitmentDoc, label: 'Title Commitment' },
     ...(order.workflow?.supplementaryDocs || []).filter(d => d.sendToCustomer).map(d => ({ ...d.file, label: 'Supplementary' })),
@@ -323,8 +331,8 @@ function OrderDetailPage() {
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color:'#5C6E8C' }}>Provide requested documents</div>
                   <DocUpload orderId={order.id} kind="client" accent={ROLE_COLOR}
-                    docs={{ ...attached, remove: async (d) => { await attached.remove(d); syncDocs(clientDocs.filter(x => x !== d)) } }}
-                    onStored={serverDocumentRefs ? undefined : ref => syncDocs([...clientDocs, ref])} />
+                    docs={{ ...attached, remove: async (d) => { await attached.remove(d); syncDocs(all => all.filter(x => x.id !== d.id)) } }}
+                    onStored={serverDocumentRefs ? undefined : ref => syncDocs(all => [...all, ref])} />
                 </div>
               )}
             </div>

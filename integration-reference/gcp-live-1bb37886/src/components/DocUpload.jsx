@@ -3,7 +3,8 @@ import { AlertCircle } from 'lucide-react'
 import { documentsAvailable, serverDocumentRefs } from '../lib/backend'
 import { startUploads } from '../lib/uploads'
 import { MAX_FILES_PER_ORDER } from '../lib/fileRules'
-import { FileDropZone, FileError, FileRow, UploadRows } from './FileDrop'
+import { useAuth } from '../context/AuthContext'
+import { FileDropZone, FileError, FileRow, ListFailed, UploadRows } from './FileDrop'
 
 /**
  * The documents of one kind on an order: what is stored, what is on its way, and
@@ -13,21 +14,25 @@ import { FileDropZone, FileError, FileRow, UploadRows } from './FileDrop'
  */
 export default function DocUpload({ orderId, kind, docs, accent, keep = () => null, onStored }) {
   const [err, setErr] = useState('')
-  const { documents, uploads, remove, total } = docs
+  const { documents, uploads, remove, total, failed } = docs
+  const isAdmin = useAuth()?.user?.role === 'admin'
   const take = (doc) => { setErr(''); return remove(doc).catch(e => setErr(e.message)) }
+  // The file a stage needs is let through while the server has room for it.
+  const first = kind === 'examiner' && !documents.length && !uploads.length ? 1 : 0
   // Without a server list of documents an order can only name one per stage.
   const multiple = serverDocumentRefs || kind === 'client'
   return (
     <div className="space-y-2">
+      {failed && <ListFailed />}
       {documents.map(d => (
         <FileRow key={d.documentId || d.id} file={{ ...d, status: 'done' }} note={keep(d)}
-          onRemove={keep(d) || d.mine === false ? null : () => take(d)} />
+          onRemove={keep(d) || (d.mine === false && !isAdmin) ? null : () => take(d)} />
       ))}
       <UploadRows uploads={uploads} />
       {err && <div role="alert"><FileError>{err}</FileError></div>}
       {!documentsAvailable ? <DocsUnavailable />
         : (multiple || !(documents.length || uploads.length)) && (
-          <FileDropZone kind={kind} multiple={multiple} accent={accent} room={Math.max(0, MAX_FILES_PER_ORDER - total - uploads.length)}
+          <FileDropZone kind={kind} multiple={multiple} accent={accent} room={Math.max(first, MAX_FILES_PER_ORDER - total - uploads.length)}
             onFiles={files => startUploads(orderId, kind, files, onStored)} />
         )}
     </div>

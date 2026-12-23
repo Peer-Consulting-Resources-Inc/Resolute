@@ -6,6 +6,11 @@ import { cancelUpload, retryUpload } from '../lib/uploads'
 
 const INK = '#12284C', DIM = '#5C6E8C', RED = '#dc2626', BLUE = '#2441E5'
 
+/** The list of an order's documents could not be read: say so, or what is shown looks complete. */
+export const ListFailed = () => (
+  <div role="alert" className="flex items-start gap-1.5 text-[12px]" style={{ color: '#a16207' }}><AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" /> <span>Some documents of this order may be missing here: the list could not be read. Trying again…</span></div>
+)
+
 /**
  * Drop or browse for files of one document kind. The good ones go to
  * onFiles(File[]); each refused one is named with its reason.
@@ -16,9 +21,9 @@ export function FileDropZone({ kind, onFiles, multiple = false, room, accent = B
   const inputRef = useRef(null)
   const handle = (list) => {
     if (!list?.length) return
-    const picked = multiple ? list : [list[0]]
-    const { files, refused: no } = sortFiles(picked, kind, room)
-    setRefused(picked.length < list.length ? [...no, 'Only one file can be added here; the others were not added.'] : no)
+    if (!multiple && list.length > 1) return setRefused(['Only one file can be added here. Nothing was added: choose the one to use.'])
+    const { files, refused: no } = sortFiles(list, kind, room)
+    setRefused(no)
     if (files.length) onFiles(files)
   }
   return (

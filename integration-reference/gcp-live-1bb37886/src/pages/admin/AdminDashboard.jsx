@@ -591,7 +591,7 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
     if (orderMessagesAtomic && sent.ok === false) window.alert(`The order was confirmed, but ${notified(sent)}.`)
     onClose()
   }
-  const [listed] = useOrderDocuments(order)
+  const [listed, , listFailed] = useOrderDocuments(order)
   const files = orderFiles(order, listed)
   // Order specifics the client submitted on the place-order form, carried on
   // order.workflow.intake (property, parties/owner names, APN, contact, notes).
@@ -823,7 +823,7 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
             </div>
           </div>
 
-          {stageDocuments(order, listed).length > 0 && (
+          {(listFailed || stageDocuments(order, listed).length > 0) && (
             <div style={{ padding:'0 22px 18px' }}><AttachedDocs order={order} /></div>
           )}
 

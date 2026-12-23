@@ -119,8 +119,11 @@ function OperatorOrderPage() {
     rejectQc(order.id, notes.trim(), user?.name, role)
     navigate('/user')
   }
-  const doc = docs.documents[0] ? { ...pick(docs.documents[0], ['id', 'documentId', 'name', 'type', 'size', 'url', 'path']), status: 'done' } : null
   const submittedDoc = (d) => (d.documentId && d.documentId === order.workflow?.[`${docKind}Doc`]?.documentId ? 'already submitted with this order' : null)
+  // The one named on the order: the one already named, else this person's own
+  // rather than one an earlier worker left behind.
+  const main = docs.documents.find(submittedDoc) || docs.documents.find(d => d.mine) || docs.documents[0]
+  const doc = main ? { ...pick(main, ['id', 'documentId', 'name', 'type', 'size', 'url', 'path']), status: 'done' } : null
   const canSubmit = isActionable && (role === 'screener' ? !!assignment && !uploading
     : role === 'examiner' ? !!doc && !uploading
     : true)
