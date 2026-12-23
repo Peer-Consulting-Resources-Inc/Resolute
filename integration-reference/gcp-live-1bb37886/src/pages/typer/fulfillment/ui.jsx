@@ -151,19 +151,21 @@ export { Plus, Minus, X, GripVertical, ChevronUp, ChevronDown }
 export function Drawer({ open, onClose, title, subtitle, children, footer, width = 480 }) {
   const panelRef = useRef(null)
   const lastFocus = useRef(null)
+  const close = useRef(onClose)
+  useEffect(() => { close.current = onClose })
 
   useEffect(() => {
     if (!open) return
     lastFocus.current = document.activeElement
     const panel = panelRef.current
     const focusables = () => panel.querySelectorAll(
-      'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'
+      ':is(a[href], button, textarea, input, select, [tabindex]):not([tabindex="-1"], [disabled])'
     )
     // Focus first field after the close button.
     const t = setTimeout(() => { const f = focusables(); (f[1] || f[0])?.focus() }, 60)
 
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+      if (e.key === 'Escape') { e.stopPropagation(); close.current() }
       if (e.key === 'Tab') {
         const f = focusables(); if (!f.length) return
         const first = f[0], last = f[f.length - 1]
@@ -173,7 +175,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
     }
     document.addEventListener('keydown', onKey)
     return () => { clearTimeout(t); document.removeEventListener('keydown', onKey); lastFocus.current?.focus?.() }
-  }, [open, onClose])
+  }, [open])   // not onClose: a new one on each render of the screen moved the focus while typing
 
   return (
     <AnimatePresence>

@@ -1,7 +1,7 @@
 // Typing on the real screen, key by key. Skipped where no Chromium is installed
 // (npx playwright install chromium).
 import { afterAll, describe, expect, it } from 'vitest'
-import { browserHere, closeBrowser, field, openTypingScreen } from '../../../test/typingScreen'
+import { browserHere, closeBrowser, field, focused, openTypingScreen } from '../../../test/typingScreen'
 import { SAVED_DRAFT } from '../../../test/savedDraft'
 
 afterAll(closeBrowser)
@@ -40,6 +40,38 @@ describe.skipIf(!browserHere)('dates on the typing screen', () => {
     expect((await saved(page)).searchEffectiveAt).toBe('2026-12-02T20:30')
     await page.getByRole('button', { name: 'Clear' }).click()
     expect([await date.inputValue(), await time.inputValue(), (await saved(page)).searchEffectiveAt]).toEqual(['', '', ''])
+    expect(page.problems).toEqual([])
+  }, 20000)
+})
+
+const newMortgage = async (page) => {
+  await page.getByRole('button', { name: 'Add Requirement' }).click()
+  await page.getByText('Mortgage payoff', { exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: 'Mortgage Lien' })
+  await drawer.waitFor()
+  await page.waitForFunction(() => document.activeElement?.closest('[role=dialog]'))
+  return drawer
+}
+
+describe.skipIf(!browserHere)('the mortgage drawer from the keyboard', () => {
+  it('Tab goes field by field, and typing stays in its field while the screen saves and refreshes behind it', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    const drawer = await newMortgage(page)
+    const LABELS = ['Lender', 'Mortgagor / Borrower', 'Trustee', 'Instrument Name', 'Date of Mortgage', 'Date Recorded', 'Amount', 'Instrument #', 'Book', 'Page', 'Maturity Date']
+    const went = []
+    for (const [i, label] of LABELS.entries()) {
+      went.push(await focused(page))
+      await page.keyboard.type(/Date/.test(label) ? '0102' : '12')
+      if (i === 1) { await page.evaluate(() => window.orderChanged()); await page.waitForTimeout(900) }       // the draft is saved, the order read again
+      await page.keyboard.type(/Date/.test(label) ? '2026' : '34')
+      await page.keyboard.press('Tab')
+    }
+    expect(went).toEqual(LABELS)
+    const values = []
+    for (const label of LABELS) values.push((await field(drawer, label).inputValue()).replace(',', ''))
+    expect(values).toEqual(LABELS.map((l) => (/Date/.test(l) ? '01/02/2026' : '1234')))
+    await field(drawer, 'Page').focus(); await page.keyboard.press('Shift+Tab')
+    expect(await focused(page)).toBe('Book')
     expect(page.problems).toEqual([])
   }, 20000)
 })
