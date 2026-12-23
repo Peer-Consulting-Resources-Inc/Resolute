@@ -28,12 +28,14 @@ const notifOrderId = (n) => n.orderId || String(n.action || '').match(/RTS-\d+/)
 const ORDER_ROUTE = { admin: '/admin/orders', client: '/client/orders', production: '/user/orders' }
 // GCP mode: a server notification's destination for this portal -- the order,
 // its messages, the support conversation or Billing (null where the portal has none).
-// An admin in the Production workspace answers clients and bills in Admin.
-const serverRoute = (role, n, admin) => {
+// An admin in the Production workspace answers clients, bills, and sees to orders
+// that are not on the production desk in Admin.
+const serverRoute = (role, n, admin, order) => {
   if (admin && n.target === 'messages' && n.orderId) return `/admin/orders/${encodeURIComponent(n.orderId)}?tab=inbox`
   if (n.target === 'support') return admin ? '/admin/support' : role === 'client' ? '/client/support' : null
   if (n.target === 'billing') return admin ? '/admin/billing' : role === 'client' ? '/client/billing' : null
   if (!n.orderId || !ORDER_ROUTE[role]) return null
+  if (admin && order?.assignedTo !== 'user') return `/admin/orders/${encodeURIComponent(n.orderId)}`
   if (n.target === 'messages') {
     if (role === 'client') return `/client/messages?order=${encodeURIComponent(n.orderId)}`
     return `${ORDER_ROUTE[role]}/${encodeURIComponent(n.orderId)}?tab=messages`
@@ -86,7 +88,7 @@ export default function Layout({ children, navItems, role, roleColor = ROLE_COLO
   const orderIds = useMemo(() => new Set(orders.map(o => o.id)), [orders])
   const notifRoute = (n) => {
     if (server.enabled) {
-      const to = serverRoute(role, n, user?.role === 'admin')
+      const to = serverRoute(role, n, user?.role === 'admin', orders.find(o => o.id === n.orderId))
       return to && (!n.orderId || orderIds.has(n.orderId)) ? to : null
     }
     const id = notifOrderId(n)

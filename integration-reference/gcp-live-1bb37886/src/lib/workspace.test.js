@@ -30,6 +30,7 @@ describe('portals', () => {
 
   it('signing in goes to the page asked for only when that role may open it', () => {
     expect(landingFor('admin', '/user/orders/RTS-1?tab=messages')).toBe('/user/orders/RTS-1?tab=messages')
+    expect(['/user', '/admin', '/user?x=1', '/'].map(from => landingFor('admin', from))).toEqual(['/user', '/admin', '/user?x=1', '/admin'])
     expect(landingFor('user', '/user/orders/RTS-1')).toBe('/user/orders/RTS-1')
     expect(landingFor('user', '/admin/orders/RTS-1')).toBe('/user')
     expect(landingFor('client', '/user/orders/RTS-1')).toBe('/client')

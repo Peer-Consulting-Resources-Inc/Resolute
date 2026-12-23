@@ -25,7 +25,7 @@ export function homeFor(role) {
 
 /** Where to go after signing in: the page they asked for, if it is theirs. */
 export function landingFor(role, from) {
-  const area = typeof from === 'string' ? from.match(/^\/([a-z]+)\//)?.[1] : null
+  const area = typeof from === 'string' ? from.match(/^\/([a-z]+)(?=[/?#]|$)/)?.[1] : null
   return area && canEnter(role, area) ? from : homeFor(role)
 }
 
