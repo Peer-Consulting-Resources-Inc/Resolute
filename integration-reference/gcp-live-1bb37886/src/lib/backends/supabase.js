@@ -5,6 +5,7 @@
 // Every function is a no-op-friendly wrapper; callers branch on
 // `isSupabaseConfigured` (re-exported here) and fall back to mock state when false.
 import { supabase, isSupabaseConfigured } from '../supabase'
+import { fmtInstant } from '../dates'
 
 export { isSupabaseConfigured }
 
@@ -317,7 +318,7 @@ const toSupportMsg = (r) => ({
   // (RLS hides these from clients entirely).
   visibility: r.visibility || 'client',
   at: new Date(r.created_at).getTime(),
-  time: new Date(r.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+  time: fmtInstant(r.created_at),
 })
 
 // RLS returns only the caller's own thread (client) or every thread (staff).
@@ -602,7 +603,7 @@ export async function fetchActivity(limit = 50) {
   if (error) { console.error('[activity]', error.message); return null }
   return data.map(r => ({
     id: r.id, action: r.action, type: r.type,
-    time: new Date(r.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    time: fmtInstant(r.created_at),
   }))
 }
 

@@ -9,9 +9,10 @@
 // pdfmake + its font pack is ~2 MB, so it is imported dynamically: the cost is
 // paid only when someone actually generates a commitment.
 import {
-  requirementText, exceptionText, fmtDate, fmtDateTime, vestingText, recInfo,
+  requirementText, exceptionText, fmtDate, fmtEffective, vestingText, recInfo,
   documentClauses, deedHasContent, judgmentHasContent,
 } from '../data/fulfillment'
+import { fmtInstant } from './dates'
 
 const ACCENT = '#2441E5'
 const TEXT   = '#12284C'
@@ -100,7 +101,7 @@ export function commitmentDocDefinition(order, f, logo) {
   const vest = vestingText(f)
   const tax = f.tax || {}
   const hasTax = Object.values(tax).some(x => x && String(x).trim())
-  const genAt = fmtDateTime(new Date().toISOString())
+  const genAt = fmtInstant(new Date())
 
   const deedRows = (f.deeds || []).filter(deedHasContent).map((d, i) => ([
     { text: [{ text: i === 0 ? 'Vesting' : `#${i + 1}`, bold: true }, d.deedType ? { text: `\n${d.deedType}`, fontSize: 7.5, color: MUTED } : ''] },
@@ -144,7 +145,7 @@ export function commitmentDocDefinition(order, f, logo) {
       ['Property Address', m.address],
       ['State & County', [m.county, m.state].filter(Boolean).join(', ')],
       ['Search Date', m.searchDate ? fmtDate(m.searchDate) : ''],
-      ['Effective Date', f.searchEffectiveAt ? fmtDateTime(f.searchEffectiveAt) : ''],
+      ['Effective Date', f.searchEffectiveAt ? fmtEffective(f.searchEffectiveAt) : ''],
       ['Record Owner', m.recordOwner],
       ['Estate Type', f.estateType],
       ['Parcel ID(s)', (f.parcels || []).map(p => p.value).filter(Boolean).join('; ')],

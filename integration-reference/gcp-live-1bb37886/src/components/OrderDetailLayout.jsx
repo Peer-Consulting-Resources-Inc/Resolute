@@ -5,13 +5,14 @@ import { ChevronRight } from 'lucide-react'
 import { displayClient } from '../data/mockData'
 import { useOrderActivity } from '../context/OrderContext'
 import { countyLabel, placeLine } from '../lib/counties'
+import { fmtDate } from '../lib/dates'
 
 // Subtitle from whatever the order actually has. Email-ingested orders often
 // arrive without county/state, and naively interpolating them renders a stray
 // "Full Search · ," — so drop the empty parts instead.
 export const orderSubtitle = (order) => {
   const place = placeLine(countyLabel(order.county, order.state), order.state)
-  return [order.type, place, order.eta && `ETA ${order.eta}`].filter(Boolean).join(' · ')
+  return [order.type, place, order.eta && `ETA ${fmtDate(order.eta)}`].filter(Boolean).join(' · ')
 }
 
 // Shared full-page order detail shell for every portal.
@@ -145,7 +146,7 @@ export const ActivityTab = ({ order, accent }) => {
           <div className="w-1.5 rounded-full shrink-0" style={{ background: accent, opacity: 0.5 }} />
           <div className="min-w-0">
             <div className="text-[13px]" style={{ color: '#12284C' }}>{a.action}</div>
-            <div className="text-[11px]" style={{ color: '#9AA8BF' }}>{a.time || a.at || ''}{a.actor ? ` · ${a.actor}` : ''}</div>
+            <div className="text-[11px]" style={{ color: '#9AA8BF' }}>{a.time || ''}{a.actor ? ` · ${a.actor}` : ''}</div>
           </div>
         </div>
       ))}

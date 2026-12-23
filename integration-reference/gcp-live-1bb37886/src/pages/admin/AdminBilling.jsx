@@ -7,6 +7,7 @@ import { useClients, clientNameOf } from '../../lib/useClients'
 import { placeLine } from '../../lib/counties'
 import { isSupabaseConfigured, savePayoutLedger, openDocument, serverPayments, billingTermsAvailable, vendorPayoutsAvailable, backendName,
   verifyStatementPayment, setOrderPayout, markPayoutPaid, markSubscriptionPaid } from '../../lib/backend'
+import { fmtDate } from '../../lib/dates'
 import {
   TERMS, termByKey, getClientTerms, setClientTerms, hydrateClientTerms, canConfirmPayments,
   invoiceAmount, invoiceNumber, money, clientCodeOf, paymentOf, payStatusOf,
@@ -240,7 +241,7 @@ export default function AdminBilling() {
                 <div className="text-xs flex items-center gap-2 flex-wrap" style={{ color: Q.muted }}>
                   <FileText className="w-3.5 h-3.5" style={{ color: ACCENT }} />
                   <span className="font-semibold" style={{ color: Q.text }}>{stmt.id}</span>
-                  <span>{stmt.items.length} invoices · due {stmt.due}</span>
+                  <span>{stmt.items.length} invoices · due {fmtDate(stmt.due)}</span>
                   {stmt.overdue && <span className="inline-flex items-center gap-1 font-semibold" style={{ color: '#dc2626' }}><AlertTriangle className="w-3 h-3" />Overdue</span>}
                 </div>
                 <div className="flex items-center gap-3">
@@ -275,9 +276,9 @@ export default function AdminBilling() {
                       <tr key={o.id} style={{ borderBottom: `1px solid ${Q.border}` }}>
                         <td className="px-4 py-3 font-medium whitespace-nowrap" style={{ color: Q.text }}>{invoiceNumber(o)}</td>
                         <td className="px-4 py-3 whitespace-nowrap" style={{ color: Q.muted }}>{o.id} · {o.type}</td>
-                        <td className="px-4 py-3 whitespace-nowrap" style={{ color: Q.muted }}>{o.completed || '—'}</td>
+                        <td className="px-4 py-3 whitespace-nowrap" style={{ color: Q.muted }}>{fmtDate(o.completed) || '—'}</td>
                         <td className="px-4 py-3 whitespace-nowrap" style={{ color: overdue ? '#dc2626' : Q.muted }}>
-                          {dueDate(o, termKey) || '—'}{overdue && ' ⚠'}
+                          {fmtDate(dueDate(o, termKey)) || '—'}{overdue && ' ⚠'}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: Q.muted }}>
                           {p ? (
@@ -286,8 +287,8 @@ export default function AdminBilling() {
                               {(p.checkDoc?.url || p.checkDoc?.path || (p.checkDoc?.documentId && vivek)) && <> · <button onClick={() => openDocument(p.checkDoc)} className="underline" style={{ color: ACCENT, background:'none', border:'none', padding:0, font:'inherit', cursor:'pointer' }}>check</button></>}
                               {API && p.checkDoc?.documentId && !vivek && <span style={{ color: Q.faint }}> · scan on file (billing owner)</span>}
                               {p.statementId && <div style={{ color: Q.faint }}>{p.statementId}</div>}
-                              {API && status === 'marked' && <div style={{ color: Q.faint }}>reported {p.markedAt || '—'} · awaiting verification</div>}
-                              {API && status === 'bounced' && <div style={{ color: '#dc2626' }}>bounced {p.bouncedAt || ''}{p.bounceReason ? ` — ${p.bounceReason}` : ''}</div>}
+                              {API && status === 'marked' && <div style={{ color: Q.faint }}>reported {fmtDate(p.markedAt) || '—'} · awaiting verification</div>}
+                              {API && status === 'bounced' && <div style={{ color: '#dc2626' }}>bounced {fmtDate(p.bouncedAt)}{p.bounceReason ? ` — ${p.bounceReason}` : ''}</div>}
                             </>
                           ) : '—'}
                         </td>
@@ -309,7 +310,7 @@ export default function AdminBilling() {
                                 </button>
                               </span>
                             )}
-                            {status === 'confirmed' && <span className="text-xs" style={{ color: Q.faint }}>by {p?.confirmedBy} · {p?.confirmedAt}</span>}
+                            {status === 'confirmed' && <span className="text-xs" style={{ color: Q.faint }}>by {p?.confirmedBy} · {fmtDate(p?.confirmedAt)}</span>}
                           </td>
                         )}
                       </tr>
@@ -519,9 +520,9 @@ function VendorPayouts({ orders, updateOrder, refreshOrders, user, vivek }) {
                         <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: Q.muted }}>
                           {o.workflow?.searchAssignment === 'both' ? 'Both (vendor share)' : 'ABS (Abstract)'}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap" style={{ color: Q.muted }}>{o.completedDates?.screener || '—'}</td>
+                        <td className="px-4 py-3 whitespace-nowrap" style={{ color: Q.muted }}>{fmtDate(o.completedDates?.screener) || '—'}</td>
                         <td className="px-4 py-3 whitespace-nowrap" style={{ color: overdue ? '#dc2626' : Q.muted }}>
-                          {payoutDue(o) || '—'}{overdue && ' ⚠'}
+                          {fmtDate(payoutDue(o)) || '—'}{overdue && ' ⚠'}
                         </td>
                         <td className="px-4 py-3 font-semibold tabular-nums whitespace-nowrap" style={{ color: Q.text }}>{money(p.amount)}</td>
                         <td className="px-4 py-3">
@@ -541,7 +542,7 @@ function VendorPayouts({ orders, updateOrder, refreshOrders, user, vivek }) {
                                 <CheckCircle className="w-3.5 h-3.5" /> Mark Paid
                               </button>
                             ) : (
-                              <span className="text-xs" style={{ color: Q.faint }}>by {p.paidBy} · {p.paidAt}</span>
+                              <span className="text-xs" style={{ color: Q.faint }}>by {p.paidBy} · {fmtDate(p.paidAt)}</span>
                             )}
                           </td>
                         )}
@@ -581,10 +582,10 @@ function VendorPayouts({ orders, updateOrder, refreshOrders, user, vivek }) {
                   <tr key={s.id} style={{ borderBottom: `1px solid ${Q.border}` }}>
                     <td className="px-4 py-3 whitespace-nowrap font-medium" style={{ color: Q.text }}>{s.name}</td>
                     <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: Q.muted }}>{cycleByKey(s.cycle).label}</td>
-                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: due ? '#dc2626' : Q.muted }}>{subscriptionNextDue(s)}{due && ' ⚠'}</td>
+                    <td className="px-4 py-3 whitespace-nowrap" style={{ color: due ? '#dc2626' : Q.muted }}>{fmtDate(subscriptionNextDue(s))}{due && ' ⚠'}</td>
                     <td className="px-4 py-3 font-semibold tabular-nums whitespace-nowrap" style={{ color: Q.text }}>{money(s.amount)}</td>
                     <td className="px-4 py-3 whitespace-nowrap text-xs" style={{ color: Q.faint }}>
-                      {s.lastPaidAt ? `${s.lastPaidAt}${s.paidBy ? ` · ${s.paidBy}` : ''}` : 'Never'}
+                      {s.lastPaidAt ? `${fmtDate(s.lastPaidAt)}${s.paidBy ? ` · ${s.paidBy}` : ''}` : 'Never'}
                     </td>
                     {vivek && (
                       <td className="px-4 py-3 whitespace-nowrap">

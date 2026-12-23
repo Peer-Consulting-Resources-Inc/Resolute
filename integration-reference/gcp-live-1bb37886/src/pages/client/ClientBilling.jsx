@@ -7,6 +7,7 @@ import { isSupabaseConfigured, uploadDocument, openDocument, discardDocument, se
 import StatusBadge from '../../components/StatusBadge'
 import { tabOf, propertyOf } from '../../lib/ordersView'
 import { downloadInvoicePdf } from '../../lib/invoicePdf'
+import { fmtDate } from '../../lib/dates'
 import {
   REMITTANCE, hasRemittanceDetails, termByKey, getClientTerms, hydrateClientTerms,
   invoiceAmount, invoiceNumber, money, clientCodeOf, paymentOf, payStatusOf,
@@ -218,15 +219,15 @@ function InvoiceRow({ order, termKey, onPaid, onReport, demo }) {
             {overdue && <OverdueBadge />}
           </div>
           <div className="text-xs mt-1" style={{ color: '#5C6E8C' }}>
-            {order.type} · {order.id} · delivered {order.completed || '—'} · due {dueDate(order, termKey) || '—'}
+            {order.type} · {order.id} · delivered {fmtDate(order.completed) || '—'} · due {fmtDate(dueDate(order, termKey)) || '—'}
           </div>
           {p && status !== 'unpaid' && (
             <div className="text-xs mt-1" style={{ color: '#5C6E8C' }} data-testid={`payment-line-${order.id}`}>
               {p.method} ref <span className="font-mono">{p.reference}</span>
               {(p.checkDoc?.url || p.checkDoc?.path || p.checkDoc?.documentId) && <> · <button onClick={() => openDocument(p.checkDoc)} className="underline" style={{ color: ROLE_COLOR, background:'none', border:'none', padding:0, font:'inherit', cursor:'pointer' }}>check image</button></>}
-              {status === 'marked' && (API ? ` · reported ${p.markedAt || ''} · awaiting verification by Resolute (not yet paid)` : ' · awaiting deposit confirmation')}
-              {status === 'confirmed' && ` · confirmed ${p.confirmedAt}`}
-              {status === 'bounced' && (API ? ` · not received${p.bouncedAt ? ` (${p.bouncedAt})` : ''}${p.bounceReason ? `: ${p.bounceReason}` : ''} — report the payment again once it is resent` : '')}
+              {status === 'marked' && (API ? ` · reported ${fmtDate(p.markedAt)} · awaiting verification by Resolute (not yet paid)` : ' · awaiting deposit confirmation')}
+              {status === 'confirmed' && ` · confirmed ${fmtDate(p.confirmedAt)}`}
+              {status === 'bounced' && (API ? ` · not received${p.bouncedAt ? ` (${fmtDate(p.bouncedAt)})` : ''}${p.bounceReason ? `: ${p.bounceReason}` : ''} — report the payment again once it is resent` : '')}
             </div>
           )}
         </div>
@@ -345,7 +346,7 @@ export default function ClientBilling({ myOrders }) {
                 {stmt.overdue && <OverdueBadge />}
               </div>
               <div className="text-xs mt-1" style={{ color: '#5C6E8C' }}>
-                {stmt.items.length} invoice{stmt.items.length > 1 ? 's' : ''} · {term.label} terms · due {stmt.due}
+                {stmt.items.length} invoice{stmt.items.length > 1 ? 's' : ''} · {term.label} terms · due {fmtDate(stmt.due)}
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -432,7 +433,7 @@ export default function ClientBilling({ myOrders }) {
                 <div className="text-xs" style={{ color: '#5C6E8C' }}>
                   <span className="font-semibold text-sm" style={{ color: '#12284C' }}>{invoiceNumber(o)}</span>
                   <span> · {p?.method} ref </span><span className="font-mono">{p?.reference}</span>
-                  <span> · confirmed {p?.confirmedAt} by {p?.confirmedBy}</span>
+                  <span> · confirmed {fmtDate(p?.confirmedAt)} by {p?.confirmedBy}</span>
                 </div>
                 <span className="flex items-center gap-2">
                   <Chip status="confirmed" />

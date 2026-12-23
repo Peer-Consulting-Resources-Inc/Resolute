@@ -10,10 +10,11 @@ import { useAuth } from '../../../context/AuthContext'
 import { useFulfillmentStore } from '../../../context/FulfillmentContext'
 import { displayClient, clientByName, hasStagePlan } from '../../../data/mockData'
 import { countyLabel, placeLine } from '../../../lib/counties'
+import { fmtDate, joinEffective, splitEffective } from '../../../lib/dates'
 import {
-  completeness, titleVestingAuto, fmtDateTime, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
+  completeness, titleVestingAuto, uid, unfilledClauses, applyIntakePrefill, importedRequirements, partyName,
 } from '../../../data/fulfillment'
-import { T, Label, TextInput, TextArea, DateInput, RoundBtn, AccentButton, GhostButton } from './ui'
+import { T, Label, TextInput, TextArea, DateInput, TimeInput, RoundBtn, AccentButton, GhostButton } from './ui'
 import DeedTabs from './DeedTabs'
 import AttachedDocs from '../../../components/AttachedDocs'
 import OrderCharges from '../../../components/OrderCharges'
@@ -141,16 +142,7 @@ function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate 
         {/* 3 — Search Effective Date */}
         <Section id="effective" n={3} title="Search Effective Date" done={comp.items[1].done}
           instruction="The search is effective through this date and time.">
-          {f.searchEffectiveAt ? (
-            <div className="flex items-center gap-3">
-              <DateInput type="datetime-local" value={f.searchEffectiveAt} onChange={v => set(d => ({ ...d, searchEffectiveAt: v }))} className="max-w-[260px]" />
-              <span className="text-[12px] tabular-nums" style={{ color: T.faint }}>{fmtDateTime(f.searchEffectiveAt)}</span>
-              <GhostButton onClick={() => set(d => ({ ...d, searchEffectiveAt: '' }))}>Clear</GhostButton>
-            </div>
-          ) : (
-            <EmptyState text="No Search Effective Date Recorded"
-              action={<GhostButton icon={Plus} onClick={() => set(d => ({ ...d, searchEffectiveAt: new Date().toISOString().slice(0, 16) }))}>Add Effective Date</GhostButton>} />
-          )}
+          <EffectiveDate value={f.searchEffectiveAt} onChange={recipe => set(d => ({ ...d, searchEffectiveAt: recipe(d.searchEffectiveAt) }))} />
         </Section>
 
         {/* 4 — Assessment & Tax */}
@@ -399,11 +391,15 @@ function StatusMark({ done, optional }) {
     : <span className="w-[18px] h-[18px] rounded-full flex-shrink-0" style={{ border: `2px solid ${T.warn}`, opacity: 0.7 }} />
 }
 
-function EmptyState({ text, action }) {
+// ── Section 3: Effective date ────────────────────────────────────────────────
+// Date and time as entered; either can stand without the other while typing.
+function EffectiveDate({ value, onChange }) {
+  const { date, time } = splitEffective(value)
   return (
-    <div className="flex flex-col items-center justify-center py-5 gap-2.5">
-      <span className="text-[12.5px] italic" style={{ color: T.dim }}>{text}</span>
-      {action}
+    <div className="grid grid-cols-1 sm:grid-cols-[170px_150px_auto] gap-3 items-start">
+      <div><Label>Date</Label><DateInput aria-label="Search effective date" value={date} onChange={d => onChange(v => joinEffective(d, splitEffective(v).time))} /></div>
+      <div><Label hint="optional">Time</Label><TimeInput aria-label="Search effective time" value={time} onChange={t => onChange(v => joinEffective(splitEffective(v).date, t))} /></div>
+      {value && <div className="sm:pt-[21px]"><GhostButton onClick={() => onChange(() => '')}>Clear</GhostButton></div>}
     </div>
   )
 }
@@ -799,7 +795,7 @@ function OverviewTab({ order, f, user }) {
         <Row k="Customer" v={displayClient(order, user)} />
         <Row k="Priority" v={(order.priority || '').toUpperCase()} />
         <Row k="Status" v={order.status} />
-        <Row k="ETA" v={order.eta} mono />
+        <Row k="ETA" v={fmtDate(order.eta)} mono />
       </Card>
 
       <Card title="Property">

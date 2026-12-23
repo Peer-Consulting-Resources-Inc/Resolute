@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
 import { clientName as nameForCode } from '../data/mockData'
+import { fmtInstant } from '../lib/dates'
 import { isSupabaseConfigured, backendName, messagingAvailable, fetchSupportMessages, insertSupportMessage, subscribeSupport } from '../lib/backend'
 import { useAuth } from './AuthContext'
 import { useOrders } from './OrderContext'
@@ -28,7 +29,7 @@ const load = () => {
   try { const v = JSON.parse(localStorage.getItem(STORE_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 const save = (msgs) => { try { localStorage.setItem(STORE_KEY, JSON.stringify(msgs)) } catch { /* quota */ } }
-const nowLabel = () => new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const nowLabel = () => fmtInstant(new Date())
 const mid = () => Math.random().toString(36).slice(2, 10)
 
 // Group messages (optionally filtered) into per-client threads, newest-active first.

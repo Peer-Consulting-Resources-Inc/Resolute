@@ -5,10 +5,19 @@
 import { describe, it, expect } from 'vitest'
 import { invoiceDocDefinition } from './invoicePdf'
 import { invoiceAmount } from './billing'
+import { fmtDate } from './dates'
 
 const rowsOf = (def) => def.content.find((c) => c && c.table && c.table.body && c.table.body[0][0].text === 'DESCRIPTION').table.body.slice(1)
 const order = (fees) => ({ id: 'RTS-7', type: 'Full Search', status: 'delivered', created: '2026-11-30', completed: '2026-11-30',
   workflow: { invoiceAmount: 175, ...(fees ? { pendingCharges: fees } : {}) } })
+
+it('dates print as mm/dd/yyyy', () => {
+  const o = { ...order(), workflow: { invoiceAmount: 175, payment: { status: 'confirmed', confirmedAt: '2026-12-05' } } }
+  const text = JSON.stringify(invoiceDocDefinition(o, { company: 'Acme', termKey: 'days30', logo: null }))
+  for (const s of [`Issued ${fmtDate(new Date().toISOString())}`, 'Delivered 11/30/2026', ' · 12/05/2026']) expect(text).toContain(s)
+  expect(text).toMatch(/Due \d\d\/\d\d\/2026/)
+  expect(text).not.toMatch(/\d{4}-\d\d-\d\d/)
+})
 
 describe('invoice PDF lines', () => {
   it('without fees: the order line and the total, as before', () => {

@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Printer, Download, FileText } from 'lucide-react'
 import { useFulfillmentStore } from '../context/FulfillmentContext'
 import { downloadCommitmentPdf } from '../lib/commitmentPdf'
+import { fmtInstant } from '../lib/dates'
 import {
-  requirementText, exceptionText, fmtDate, fmtDateTime, vestingText, recInfo,
+  requirementText, exceptionText, fmtDate, fmtEffective, vestingText, recInfo,
   documentClauses, deedHasContent, judgmentHasContent,
 } from '../data/fulfillment'
 
@@ -59,7 +60,7 @@ export function buildCommitmentHtml(order, f) {
   const vest = vestingText(f)
   const tax = f.tax || {}
   const hasTax = Object.values(tax).some(v => v && String(v).trim())
-  const genAt = fmtDateTime(new Date().toISOString())
+  const genAt = fmtInstant(new Date())
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(order.id)} — Title Commitment</title>
 <style>
   @page { size: letter; margin: 0.7in; }
@@ -101,7 +102,7 @@ export function buildCommitmentHtml(order, f) {
     <div class="row"><span class="k">Property Address</span><span class="v">${val(m.address)}</span></div>
     <div class="row"><span class="k">State &amp; County</span><span class="v">${val([m.county, m.state].filter(Boolean).join(', '))}</span></div>
     <div class="row"><span class="k">Search Date</span><span class="v">${m.searchDate ? fmtDate(m.searchDate) : '<span class=ph>—</span>'}</span></div>
-    <div class="row"><span class="k">Effective Date</span><span class="v">${f.searchEffectiveAt ? esc(fmtDateTime(f.searchEffectiveAt)) : '<span class=ph>—</span>'}</span></div>
+    <div class="row"><span class="k">Effective Date</span><span class="v">${f.searchEffectiveAt ? esc(fmtEffective(f.searchEffectiveAt)) : '<span class=ph>—</span>'}</span></div>
     <div class="row"><span class="k">Record Owner</span><span class="v">${val(m.recordOwner)}</span></div>
     <div class="row"><span class="k">Estate Type</span><span class="v">${val(f.estateType)}</span></div>
     <div class="row"><span class="k">Parcel ID(s)</span><span class="v">${val((f.parcels || []).map(p => p.value).filter(Boolean).join('; '))}</span></div>

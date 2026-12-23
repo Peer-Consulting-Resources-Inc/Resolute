@@ -4,6 +4,7 @@ import { isAmountInRange, chargesOf, approvedChargesTotal } from '@domain'
 import { useOrders } from '../context/OrderContext'
 import { feesAvailable } from '../lib/backend'
 import { money } from '../lib/billing'
+import { fmtDate } from '../lib/dates'
 
 // One additional-fee panel shared by every view of an order:
 //   mode 'staff'  -- Admin / the production user at the typer stage. Sees every
@@ -99,7 +100,7 @@ export default function OrderCharges({ order, mode = 'staff', canRaise = false, 
                   <div className="text-[13px] font-medium truncate" style={{ color: '#12284C' }}>{c.label}</div>
                   <div className="text-[10.5px]" style={{ color: '#5C6E8C' }}>
                     {mode === 'staff' && c.raisedBy ? `Raised by ${c.raisedBy}` : 'Added by Resolute'}
-                    {c.resolvedAt ? ` · ${c.status === 'approved' ? 'approved' : 'declined'} ${c.resolvedAt}` : ''}
+                    {c.resolvedAt ? ` · ${c.status === 'approved' ? 'approved' : 'declined'} ${fmtDate(c.resolvedAt)}` : ''}
                   </div>
                 </div>
                 <div className="text-[13px] font-semibold tabular-nums" style={{ color: '#12284C' }}>{money(c.amount)}</div>

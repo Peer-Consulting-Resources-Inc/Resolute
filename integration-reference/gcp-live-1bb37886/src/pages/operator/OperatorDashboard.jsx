@@ -19,6 +19,7 @@ import { emailDeliveryOffered } from '../../lib/backend'
 import { useProfiles } from '../../lib/useProfiles'
 import { worksOnDesk } from '../../lib/workspace'
 import { placeLine } from '../../lib/counties'
+import { fmtDate } from '../../lib/dates'
 import { useDocumentsOfKind } from '../../lib/orderDocuments'
 import { useUploadsPending } from '../../lib/uploads'
 
@@ -279,7 +280,7 @@ function OperatorOrderPage() {
             ['Property', items.length > 1 ? `${items.length} properties — see sub-orders` : (order.workflow?.intake?.propertyAddress || '—')],
             ['Search Type', order.type], ['County', order.county], ['State', order.state],
             ...[['Buyer', 'buyer'], ['Seller', 'seller'], ['Parcel No.', 'parcelNumberAPN']].map(([k, key]) => [k, order.workflow?.intake?.[key]]).filter(([, v]) => v),
-            ['Priority', order.priority?.toUpperCase()], ['ETA', order.eta], ['Current stage', meta.label],
+            ['Priority', order.priority?.toUpperCase()], ['ETA', fmtDate(order.eta)], ['Current stage', meta.label],
           ]} />
           <SubOrders order={order} />
         </div>
@@ -386,7 +387,7 @@ function OperatorHome() {
                 </div>
                 <div className="text-right flex-shrink-0">
                   <span className="text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: `${s.color}22`, color: s.color }}>{s.label}</span>
-                  <div className="text-xs mt-1" style={{ color: '#5C6E8C' }}>ETA {o.eta}</div>
+                  <div className="text-xs mt-1" style={{ color: '#5C6E8C' }}>{o.eta ? `ETA ${fmtDate(o.eta)}` : ''}</div>
                 </div>
                 <ChevronRight className="w-4 h-4 flex-shrink-0" style={{ color: 'rgba(18,40,76,0.18)' }} />
               </motion.div>
@@ -442,7 +443,7 @@ function CompletedList() {
             <span className="font-mono text-xs" style={{ color: '#3D5171' }}>{o.id}</span>
             <span className="text-xs flex-1 truncate" style={{ color: '#3D5171' }}>{displayClient(o, user)}</span>
             <span className="text-xs" style={{ color: '#5C6E8C' }}>{placeLine(o.county, o.state)}</span>
-            <span className="text-xs" style={{ color: '#5C6E8C' }}>{o.completed || o.eta}</span>
+            <span className="text-xs" style={{ color: '#5C6E8C' }}>{fmtDate(o.completed || o.eta)}</span>
           </div>
         ))}
         {done.length === 0 && <div className="text-sm text-center py-6" style={{ color: '#5C6E8C' }}>Nothing delivered yet.</div>}

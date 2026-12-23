@@ -34,6 +34,7 @@
 // a credential). No service-account key is ever read by the browser.
 
 import { fileRefusal } from '../fileRules.js'
+import { fmtDate, fmtInstant } from '../dates.js'
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -530,11 +531,10 @@ export function subscribeNotifications(cb) { return subscribeTopic('notification
 // ── Portal messages (/api/messages) ──────────────────────────────────────────
 // The same shape as the Supabase provider's rows. The server decides the sender,
 // author and client code; a message exists here only once the API stored it.
-const timeLabel = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const toSupportMsg = (m) => ({
   id: m.id, clientCode: m.clientCode, orderId: m.orderId || null, from: m.from, body: m.text, author: m.author || null,
   attachment: m.attachment && m.attachment.documentId ? { ...m.attachment, url: null, path: null } : null,
-  visibility: m.visibility, mine: !!m.mine, time: timeLabel(m.createdAt), at: Date.parse(m.createdAt),
+  visibility: m.visibility, mine: !!m.mine, time: fmtInstant(m.createdAt), at: Date.parse(m.createdAt),
 })
 export async function fetchSupportMessages() {
   try {
@@ -805,8 +805,12 @@ export async function saveSubscription() { return { ok: false, error: 'Not saved
 // ── Activity trail (/api/activity, /api/orders/:id/activity) ─────────────────
 // Read-only: the database records every event from the change itself, so the
 // browser never claims one (logEvent writes nothing here).
-const toActivity = (e) => ({ id: e.id, orderId: e.orderId, kind: e.kind, type: e.type, action: e.action, actor: e.actor,
-  meta: e.meta || {}, time: timeLabel(e.createdAt), at: Date.parse(e.createdAt) })
+// The database writes the committed date into its 'order.confirmed' sentences as
+// it is stored; this shows it as every other date.
+const COMMITTED = /(estimated completion )(\d{4}-\d{2}-\d{2})/
+const datedText = (kind, text) => (kind === 'order.confirmed' && typeof text === 'string' ? text.replace(COMMITTED, (_, lead, day) => lead + fmtDate(day)) : text)
+const toActivity = (e) => ({ id: e.id, orderId: e.orderId, kind: e.kind, type: e.type, action: datedText(e.kind, e.action), actor: e.actor,
+  meta: e.meta || {}, time: fmtInstant(e.createdAt), at: Date.parse(e.createdAt) })
 export async function fetchActivity(limit = 100) {
   try {
     const r = await dataApi(`/api/activity?limit=${limit}`)
@@ -830,7 +834,7 @@ export async function fetchNotifications() {
   try {
     const r = await dataApi('/api/notifications?limit=50')
     if (r.ok && r.json && Array.isArray(r.json.notifications)) {
-      return { unread: r.json.unread, notifications: r.json.notifications.map((n) => ({ ...n, time: timeLabel(n.createdAt) })) }
+      return { unread: r.json.unread, notifications: r.json.notifications.map((n) => ({ ...n, body: datedText(n.kind, n.body), time: fmtInstant(n.createdAt) })) }
     }
     console.error('[notifications]', r.status, reasonOf(r))
   } catch (err) { console.error('[notifications]', err.message) }

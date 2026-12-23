@@ -3,6 +3,7 @@
 import React, { useRef, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Minus, X, GripVertical, ChevronUp, ChevronDown } from 'lucide-react'
+import DateField, { TimeInput as TimeField } from '../../../components/DateInput'
 
 export const T = {
   text:        '#12284C',
@@ -80,19 +81,10 @@ export function TextArea({ value, onChange, placeholder, rows = 3, className = '
   )
 }
 
-export function DateInput({ value, onChange, type = 'date', className = '', ...rest }) {
-  return (
-    <input
-      type={type}
-      value={value ?? ''}
-      onChange={e => onChange?.(e.target.value)}
-      onFocus={focusOn} onBlur={focusOff}
-      className={`px-2.5 py-1.5 text-[13px] tabular-nums transition-colors ${className}`}
-      style={{ ...baseInput, colorScheme: 'light' }}
-      {...rest}
-    />
-  )
-}
+// yyyy-mm-dd in and out, typed as mm/dd/yyyy; HH:MM in and out, typed as h:mm AM/PM.
+const typedProps = { onFocus: focusOn, onBlur: focusOff, style: baseInput, className: 'px-2.5 py-1.5 text-[13px] tabular-nums transition-colors' }
+export const DateInput = (props) => <DateField {...typedProps} {...props} />
+export const TimeInput = (props) => <TimeField {...typedProps} {...props} />
 
 // Currency input — formats nothing live, stores raw number string.
 export function MoneyInput({ value, onChange, ...rest }) {

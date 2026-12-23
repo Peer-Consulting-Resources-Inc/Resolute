@@ -8,7 +8,9 @@ import { commitmentDocDefinition } from '../lib/commitmentPdf'
 import { SAVED_ORDER, SAVED_DRAFT, printedHtml, printedPdf } from '../test/savedDraft'
 
 const before = fs.readFileSync(new URL('../test/savedDraft.txt', import.meta.url), 'utf8')
-const CHANGES = []   // [printed before, printed now]
+const CHANGES = [   // [printed before, printed now]
+  ['12/02/2026, 8:00 AM', '12/02/2026 8:00 AM'],                                              // T2: as entered
+]
 const expected = CHANGES.reduce((s, [was, now]) => { expect(s).toContain(was); return s.replaceAll(was, now) }, before)
 const load = (order = SAVED_ORDER, draft = SAVED_DRAFT) => hydrateFulfillment(order, structuredClone(draft))
 const print = (order, f) => `== HTML\n${printedHtml(buildCommitmentHtml(order, f))}\n== PDF\n${printedPdf(commitmentDocDefinition(order, f, null))}\n`
@@ -100,6 +102,12 @@ describe('seller, buyer and parcel given with the order', () => {
     expect(anon(copied)).toEqual(anon(untouched(SAVED_ORDER).requirements))
     expect(anon(importedRequirements(SAVED_DRAFT))).toEqual(anon(SAVED_DRAFT.requirements))
   })
+})
+
+it('the effective date: empty by default; a date alone completes it, a time alone does not', () => {
+  const done = (searchEffectiveAt) => completeness({ searchEffectiveAt }).items[1].done
+  expect(makeDefaultFulfillment(SAVED_ORDER).searchEffectiveAt).toBe('')
+  expect([done('2026-12-02T08:00'), done('2026-12-02T'), done('T08:00'), done('')]).toEqual([true, true, false, false])
 })
 
 it('completeness survives a parcel row without text', () => {

@@ -34,6 +34,7 @@ import OrdersTableView from '../../components/OrdersTableView'
 import { propertyOf } from '../../lib/ordersView'
 import { useContacts } from '../../lib/useContacts'
 import { placeLine } from '../../lib/counties'
+import { fmtDate } from '../../lib/dates'
 import CountyField from '../../components/CountyField'
 // GCP: the client's own company name comes from its registry row (no extra read elsewhere).
 const useCompanyDirectory = backendName === 'gcp' ? useClients : () => null
@@ -249,7 +250,7 @@ function OrderDetailPage() {
           <div>
             <div className="font-mono font-semibold text-sm" style={{ color:ROLE_COLOR }}>{order.id}</div>
             <div className="font-bold text-xl" style={{ color:'#12284C' }}>{order.type}</div>
-            <div className="text-xs" style={{ color:'#5C6E8C' }}>{[placeLine(order.county, order.state), `placed ${order.created}`].filter(Boolean).join(' · ')}</div>
+            <div className="text-xs" style={{ color:'#5C6E8C' }}>{[placeLine(order.county, order.state), `placed ${fmtDate(order.created)}`].filter(Boolean).join(' · ')}</div>
           </div>
           <span className="text-xs font-semibold px-3 py-1.5 rounded-full" style={{ background:`${stage.color}1e`, color:stage.color }}>{stage.label}</span>
         </div>
@@ -339,9 +340,9 @@ function OrderDetailPage() {
           <SubOrders order={order} />
           <div className="glass-card p-4 text-sm space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider mb-1" style={{ color:'#5C6E8C' }}>Timeline</div>
-            <Row k="Placed" v={order.created} />
-            <Row k="Estimated delivery" v={order.eta} />
-            <Row k="Delivered" v={order.completed} />
+            <Row k="Placed" v={fmtDate(order.created)} />
+            <Row k="Estimated delivery" v={fmtDate(order.eta)} />
+            <Row k="Delivered" v={fmtDate(order.completed)} />
             <div className="pt-1"><span style={{ color:'#5C6E8C' }}>Progress: </span><span className="font-medium" style={{ color:'#12284C' }}>{isOrderComplete(order) ? 'Completed (100%)' : `${orderProgress(order)}%`}</span></div>
           </div>
           {(clientDocs.length > 0 || attached.uploads.length > 0) && !(order.clarification === 'pending' && canUpload) && (
@@ -1184,7 +1185,7 @@ const EXPORT_COLUMNS = [
   ['Status',           (o) => clientStage(o).label],
   ['Placed',           (o) => o.created],
 ]
-const exportRow = (o) => {
+export const exportRow = (o) => {
   const intake = (o.workflow?.intake && typeof o.workflow.intake === 'object') ? o.workflow.intake : {}
   return Object.fromEntries(EXPORT_COLUMNS.map(([label, get]) => [label, cell(get(o, intake))]))
 }
@@ -1216,8 +1217,8 @@ const clientOrderColumns = [
       </span>
     </span>
   ) },
-  { header: 'Ordered On', render: o => o.created || '—' },
-  { header: 'Due By', render: o => o.completed ? `Done ${o.completed}` : (o.eta || '—') },
+  { header: 'Ordered On', render: o => fmtDate(o.created) || '—' },
+  { header: 'Due By', render: o => o.completed ? `Done ${fmtDate(o.completed)}` : (fmtDate(o.eta) || '—') },
 ]
 
 // Search across order #, product, client-facing status and property details.

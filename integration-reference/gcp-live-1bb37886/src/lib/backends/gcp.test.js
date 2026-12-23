@@ -747,6 +747,12 @@ describe('orders through the data API', () => {
     expect(new URL(calls.at(-1).url).search).toBe('?limit=100')
     expect((await P.fetchOrderActivity('RTS-10049'))[0].kind).toBe('order.hold')
     expect(await P.fetchOrderActivity('ZT-2')).toBeNull()
+    // The database's own sentence about the committed date reads like every other date; other text is left alone.
+    const said = 'ZT Admin confirmed RTS-10049, estimated completion 2026-12-28'
+    for (const [kind, shown] of [['order.confirmed', 'ZT Admin confirmed RTS-10049, estimated completion 12/28/2026'], ['order.hold', said]]) {
+      Object.assign(EV, { kind, action: said })
+      expect((await P.fetchActivity())[0]).toMatchObject({ action: shown, time: expect.stringMatching(/^\d\d\/\d\d\/2026 \d{1,2}:11 [AP]M$|^\d\d\/\d\d\/2026 \d{1,2}:41 [AP]M$/) })
+    }
     const n = await P.fetchNotifications()
     expect(n.unread).toBe(3); expect(n.notifications[0]).toMatchObject({ id: '41', target: 'messages', read: false })
     expect(await P.markNotificationsRead(['41'])).toBe(1)

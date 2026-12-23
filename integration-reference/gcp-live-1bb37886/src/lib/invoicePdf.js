@@ -7,6 +7,7 @@ import {
   invoiceNumber, invoiceAmount, invoiceBaseAmount, approvedChargesOf, money, payStatusOf, PAY_STATUS,
   dueDate, paymentOf, REMITTANCE, termByKey,
 } from './billing'
+import { fmtDate } from './dates'
 
 const ACCENT = '#2441E5'
 const TEXT   = '#12284C'
@@ -79,7 +80,7 @@ export function invoiceDocDefinition(order, { company, termKey, logo }) {
           { width: '*', stack: [
             { text: 'INVOICE', style: 'h1', alignment: 'right' },
             { text: invoiceNo, style: 'meta', alignment: 'right' },
-            { text: `Issued ${new Date().toISOString().slice(0, 10)}`, style: 'meta', alignment: 'right' },
+            { text: `Issued ${fmtDate(new Date().toISOString())}`, style: 'meta', alignment: 'right' },
           ] },
         ],
       },
@@ -95,7 +96,7 @@ export function invoiceDocDefinition(order, { company, termKey, logo }) {
             { text: 'ORDER', style: 'k' },
             { text: `${order.id} · ${order.type || ''}`, style: 'v', margin: [0, 1, 0, 0] },
             { text: property, style: 'small' },
-            { text: `Delivered ${order.completed || '—'}   ·   Due ${due || 'on receipt'}${term?.key && term.key !== 'per_order' ? ` (${term.label})` : ''}`, style: 'small' },
+            { text: `Delivered ${fmtDate(order.completed) || '—'}   ·   Due ${fmtDate(due) || 'on receipt'}${term?.key && term.key !== 'per_order' ? ` (${term.label})` : ''}`, style: 'small' },
           ] },
         ],
         margin: [0, 0, 0, 14],
@@ -121,7 +122,7 @@ export function invoiceDocDefinition(order, { company, termKey, logo }) {
       },
 
       { text: 'STATUS', style: 'k', margin: [0, 12, 0, 2] },
-      { text: statusMeta.label + (status === 'confirmed' && p?.confirmedAt ? ` · ${p.confirmedAt}` : status === 'marked' ? ' · awaiting deposit confirmation' : ''), color: statusMeta.color, bold: true, fontSize: 11 },
+      { text: statusMeta.label + (status === 'confirmed' && p?.confirmedAt ? ` · ${fmtDate(p.confirmedAt)}` : status === 'marked' ? ' · awaiting deposit confirmation' : ''), color: statusMeta.color, bold: true, fontSize: 11 },
       ...(p && status !== 'unpaid' ? [{ text: `${p.method} ref ${p.reference}`, style: 'small' }] : []),
 
       { text: 'REMIT TO', style: 'k', margin: [0, 14, 0, 2] },

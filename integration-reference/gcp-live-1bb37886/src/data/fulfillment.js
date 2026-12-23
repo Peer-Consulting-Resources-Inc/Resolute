@@ -4,27 +4,13 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { countyLabel, placeLine } from '../lib/counties'
+import { fmtDate, fmtEffective, splitEffective } from '../lib/dates'
 import { lineItemsOf } from './mockData'
 
 export const uid = () => Math.random().toString(36).slice(2, 9)
 
-// ── Date helpers ───────────────────────────────────────────────────────────
-// Inputs store ISO (yyyy-mm-dd); generated clauses render MM/DD/YYYY.
-export const fmtDate = (iso) => {
-  if (!iso) return ''
-  const [y, m, d] = iso.slice(0, 10).split('-')
-  if (!y || !m || !d) return iso
-  return `${m}/${d}/${y}`
-}
-export const fmtDateTime = (iso) => {
-  if (!iso) return ''
-  const dt = new Date(iso)
-  if (isNaN(dt)) return iso
-  return dt.toLocaleString('en-US', {
-    month: '2-digit', day: '2-digit', year: 'numeric',
-    hour: 'numeric', minute: '2-digit',
-  })
-}
+// ── Formats ────────────────────────────────────────────────────────────────
+export { fmtDate, fmtEffective }
 export const fmtMoney = (n) => {
   const num = Number(n)
   if (isNaN(num)) return '$0.00'
@@ -409,7 +395,7 @@ export function completeness(f) {
   const vestText = f.titleVesting?.isAuto ? titleVestingAuto(vest, f.meta?.county, f.meta?.state) : f.titleVesting?.text
   const items = [
     { key: 'parcels',     label: 'Parcel IDs',            done: (f.parcels || []).some(p => String(p?.value ?? '').trim()) },
-    { key: 'effective',   label: 'Search Effective Date', done: !!f.searchEffectiveAt },
+    { key: 'effective',   label: 'Search Effective Date', done: !!splitEffective(f.searchEffectiveAt).date },
     { key: 'deeds',       label: 'Deeds',                 done: !!(vest.grantor?.trim() && vest.grantee?.trim()) },
     { key: 'vesting',     label: 'Title Vesting',         done: !!(vestText && vestText.trim()) },
     { key: 'legal',       label: 'Legal Description',     done: !!f.legalDescription?.trim() },

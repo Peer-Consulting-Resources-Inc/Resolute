@@ -51,6 +51,8 @@ import {
 import { useAuth } from '../../context/AuthContext'
 import { useOrders, useOrderActivity } from '../../context/OrderContext'
 import { useSupport } from '../../context/SupportContext'
+import { fmtDate } from '../../lib/dates'
+import DateInput, { hasBadDate } from '../../components/DateInput'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 
 const ROLE_HOVER  = '#1B34C4'
@@ -344,7 +346,7 @@ function ConfirmOrderModal({ order, started, onCancel, onConfirm }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background:'rgba(12,29,56,0.45)' }} onClick={onCancel}>
-      <div onClick={e => e.stopPropagation()}
+      <div onClick={e => e.stopPropagation()} data-dialog
         style={{ background:Q.card, borderRadius:12, width:'100%', maxWidth:420, boxShadow:'0 20px 50px rgba(0,0,0,0.25)' }}>
         <div style={{ padding:'18px 22px', borderBottom:`1px solid ${Q.border}` }}>
           <div style={{ fontFamily:'monospace', fontWeight:700, fontSize:13, color:ROLE_COLOR }}>{order.id}</div>
@@ -373,14 +375,14 @@ function ConfirmOrderModal({ order, started, onCancel, onConfirm }) {
           <div>
             <label style={{ display:'block', fontSize:11, fontWeight:600, textTransform:'uppercase',
               letterSpacing:'0.05em', color:Q.faint, marginBottom:6 }}>Committed date (ETA)</label>
-            <input style={field} type="date" value={eta} onChange={e => setEta(e.target.value)} />
+            <DateInput style={field} aria-label="Committed date (ETA)" value={eta} onChange={setEta} />
             <div style={{ fontSize:11.5, color:Q.muted, marginTop:5 }}>
               Shown to the client on their order. {order.priority === 'rush' ? 'Rush order — defaulted to two days out.' : 'Defaulted to four days out.'}
             </div>
           </div>
         </div>
         <div style={{ display:'flex', gap:10, padding:'0 22px 20px' }}>
-          <button disabled={!priceValid} onClick={() => onConfirm({ price: n, eta })}
+          <button disabled={!priceValid} onClick={e => { if (!hasBadDate(e.currentTarget.closest('[data-dialog]'))) onConfirm({ price: n, eta }) }}
             style={{ flex:1, padding:'10px', background: priceValid ? ROLE_COLOR : Q.border, border:'none',
               borderRadius:8, color:'#fff', fontSize:13, fontWeight:600, cursor: priceValid ? 'pointer' : 'not-allowed' }}>
             {started ? 'Save price & date' : 'Confirm order'}
@@ -569,8 +571,8 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
     // "total" was wrong: this is the agreed price, and the invoice issued on
     // delivery can carry extra costs on top of it.
     const text = started
-      ? `Your order ${order.id} has been priced${price != null ? ` at ${money(price)}` : ''}${eta ? `, with an estimated completion of ${eta}` : ''}. Work is already under way.`
-      : `Your order ${order.id} has been received and confirmed${price != null ? ` — agreed price ${money(price)}` : ''}${eta ? `. Estimated completion ${eta}` : ''}. We'll begin work shortly.`
+      ? `Your order ${order.id} has been priced${price != null ? ` at ${money(price)}` : ''}${eta ? `, with an estimated completion of ${fmtDate(eta)}` : ''}. Work is already under way.`
+      : `Your order ${order.id} has been received and confirmed${price != null ? ` — agreed price ${money(price)}` : ''}${eta ? `. Estimated completion ${fmtDate(eta)}` : ''}. We'll begin work shortly.`
     const sent = await changeAndTell({
       ...order,
       eta: eta || order.eta || null,
@@ -648,7 +650,7 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
           <div style={{ margin:'0 22px 14px', padding:'12px 14px', borderRadius:10,
             background:'rgba(220,140,40,0.10)', border:'1px solid rgba(220,140,40,0.28)' }}>
             <div style={{ fontSize:13, fontWeight:600, color:'#b45309', marginBottom:8 }}>
-              Cancellation requested{cancelReq.by ? ` by ${cancelReq.by}` : ''}{cancelReq.at ? ` · ${cancelReq.at}` : ''}
+              Cancellation requested{cancelReq.by ? ` by ${cancelReq.by}` : ''}{cancelReq.at ? ` · ${fmtDate(cancelReq.at)}` : ''}
             </div>
             <div style={{ display:'flex', gap:8 }}>
               <button onClick={() => { resolveCancel(order.id, true, user?.name || 'Admin'); onClose() }}
@@ -668,7 +670,7 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
             background:'rgba(220,140,40,0.10)', border:'1px solid rgba(220,140,40,0.28)' }}>
             <div>
               <div style={{ fontSize:13, fontWeight:700, color:'#b45309' }}>On hold{order.workflow?.holdReason ? ` — ${order.workflow.holdReason}` : ''}</div>
-              <div style={{ fontSize:11.5, color:'#a16207', marginTop:2 }}>{[order.workflow?.holdBy, order.workflow?.holdAt].filter(Boolean).join(' · ') || 'Paused'}</div>
+              <div style={{ fontSize:11.5, color:'#a16207', marginTop:2 }}>{[order.workflow?.holdBy, fmtDate(order.workflow?.holdAt)].filter(Boolean).join(' · ') || 'Paused'}</div>
             </div>
             <button onClick={resumeHold} style={{ flexShrink:0, padding:'7px 14px', background:'#fff', border:'1px solid rgba(220,140,40,0.45)', borderRadius:8, color:'#b45309', fontSize:12.5, fontWeight:600, cursor:'pointer' }}>Resume</button>
           </div>
@@ -813,7 +815,7 @@ function AdminOrderDetail({ order, user, onClose, onSave, resolveCancel, updateO
                   <div key={s.key}>
                     <span style={{ color:Q.faint }}>{s.label}: </span>
                     <span style={{ color: cd[s.key] ? '#16a34a' : Q.muted, fontWeight: cd[s.key] ? 600 : 400 }}>
-                      {cd[s.key] ? `${cd[s.key]}${cb[s.key] ? ` · ${cb[s.key]}` : ''}` : 'Pending'}
+                      {cd[s.key] ? `${fmtDate(cd[s.key])}${cb[s.key] ? ` · ${cb[s.key]}` : ''}` : 'Pending'}
                     </span>
                   </div>
                 ))}
@@ -1296,10 +1298,10 @@ function OrdersPipeline({ pageSize = 6, scrollable = false }) {
                       {(PAY_STATUS[payStatusOf(o)] || PAY_STATUS.unpaid).label}
                     </div>
                   </td>
-                  <td style={{ padding:CELL_PAD, color:Q.muted, fontSize:12, whiteSpace:'nowrap' }}>{o.created || '—'}</td>
+                  <td style={{ padding:CELL_PAD, color:Q.muted, fontSize:12, whiteSpace:'nowrap' }}>{fmtDate(o.created) || '—'}</td>
                   <td style={{ padding:CELL_PAD, fontSize:12, whiteSpace:'nowrap',
                     color: o.completed ? '#16a34a' : Q.muted }}>
-                    {o.completed ? `Done ${o.completed}` : (o.eta || '—')}
+                    {o.completed ? `Done ${fmtDate(o.completed)}` : (fmtDate(o.eta) || '—')}
                   </td>
                   {/* Assignee — the real current owner (assigned_user_id → name)
                       and which stage they hold, not the empty o[assignedTo]. */}
@@ -1882,7 +1884,7 @@ function AdminUsers() {
                         </div>
                       </td>
                     ) : (
-                      <td style={{ padding: '10px 16px', fontSize: 12, color: Q.faint }}>{u.joined || '—'}</td>
+                      <td style={{ padding: '10px 16px', fontSize: 12, color: Q.faint }}>{fmtDate(u.joined) || '—'}</td>
                     )}
                   </tr>
                 )
