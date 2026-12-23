@@ -12,6 +12,7 @@ const CHANGES = [   // [printed before, printed now]
   ['12/02/2026, 8:00 AM', '12/02/2026 8:00 AM'],                                              // T2: as entered
   ['Assessment & Tax Information\nAssessed Land40000\nAssessed Building160000\nTotal Assessed200000\nTax Year2025\nStatusPaid\n1st Half900\n2nd Half900\n', ''],      // T3: not printed
   ['Assessment & Tax Information\nASSESSED LAND\n40000\nASSESSED BUILDING\n160000\nTOTAL ASSESSED\n200000\nTAX YEAR\n2025\nSTATUS\nPaid\n1ST HALF\n900\n2ND HALF\n900\n', ''],
+  ['in Book 2590, Page 1234.', 'in Book 2590, Page 1234, Instrument # 2020-0456.'],         // T4
 ]
 const expected = CHANGES.reduce((s, [was, now]) => { expect(s).toContain(was); return s.replaceAll(was, now) }, before)
 const load = (order = SAVED_ORDER, draft = SAVED_DRAFT) => hydrateFulfillment(order, structuredClone(draft))
@@ -52,6 +53,24 @@ describe('an order without a county or state', () => {
 it('clauses name a parish or an independent city as one', () => {
   expect(mortgageClause({ county: 'Orleans' }, 'LA')).toContain('official records of Orleans Parish Register of Deeds')
   expect(titleVestingAuto({ grantee: 'A' }, 'Alexandria', 'VA')).toContain('recorded with City of Alexandria Register of Deeds')
+})
+
+describe('how a record is cited', () => {
+  const cited = (r, clause) => clause(r).match(/ on [^ ]+ (.*?)(?: in the official|\.$)/)[1]
+  const vesting = (r) => titleVestingAuto({ grantee: 'A', recordedDate: '2020-01-02', ...r }, 'Greenville', 'SC')
+  const CASES = [
+    [{ book: '10', page: '20' }, 'in Book 10, Page 20'],
+    [{ book: '10', page: '20', instrument: '2020-123' }, 'in Book 10, Page 20, Instrument # 2020-123'],
+    [{ instrument: '2020-123' }, 'as Instrument # 2020-123'],
+    [{ book: '10', instrument: 'X1' }, 'in Book 10, Page ‹page›, Instrument # X1'],
+    [{ book: '', page: null, instrument: ' ' }, 'in Book ‹book›, Page ‹page›'],
+  ]
+  it('in the title vesting', () => {
+    for (const [r, text] of CASES) expect(cited(r, vesting)).toBe(text)
+    expect(titleVestingAuto({ instrument: '5' }, 'Greenville', 'SC')).toMatch(/as Instrument # 5\.$/)
+    expect(titleVestingAuto({}, 'Greenville', 'SC')).toBe('')
+    expect(vestingText({ deeds: [{ grantee: 'A', instrument: '5' }], titleVesting: { isAuto: false, text: 'Typed.' } })).toBe('Typed.')
+  })
 })
 
 describe('seller, buyer and parcel given with the order', () => {

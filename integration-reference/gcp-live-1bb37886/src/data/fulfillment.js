@@ -73,6 +73,13 @@ export const recInfo = ({ book, page, instrument, documentNo, certOfTitle } = {}
   return parts.join(' · ')
 }
 
+// The same in a sentence. Book and Page are what a clause expects, so a missing
+// one shows as a gap -- unless the record is known by its instrument number alone.
+const recPhrase = (r = {}) => {
+  if (any(r.instrument) && !any(r.book, r.page)) return `as Instrument # ${r.instrument}`
+  return `in Book ${v(r.book, 'book')}, Page ${v(r.page, 'page')}${any(r.instrument) ? `, Instrument # ${r.instrument}` : ''}`
+}
+
 // Label for a deed tab by its index — first is always "Vesting".
 export const deedLabel = (i) => (i === 0 ? 'Vesting' : `#${i + 1}`)
 
@@ -125,10 +132,10 @@ export const surveyClause = (s = {}) => {
 
 // Title Vesting auto-text from the Vesting deed (§2.4 item 4).
 export function titleVestingAuto(deed = {}, county = '', state) {
-  if (!deed.grantee && !deed.book && !deed.dateOfDeed) return ''
+  if (!deed.grantee && !deed.book && !deed.dateOfDeed && !deed.instrument) return ''
   return `${v(deed.grantee, 'owner')}, heirs and assigns forever by deed dated ` +
     `${vd(deed.dateOfDeed, 'date')} and recorded with ${countyLabel(county, state) || `${tok('county')} County`} Register of Deeds on ` +
-    `${vd(deed.recordedDate, 'recorded date')} in Book ${v(deed.book, 'book')}, Page ${v(deed.page, 'page')}.`
+    `${vd(deed.recordedDate, 'recorded date')} ${recPhrase(deed)}.`
 }
 
 // Resolve the display/stored text for a requirement or exception row. `state` is
