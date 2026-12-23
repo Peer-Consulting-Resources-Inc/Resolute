@@ -30,7 +30,7 @@ import { MAX_FILES_PER_ORDER } from '../../../lib/fileRules'
 import RequirementsSection from './RequirementsSection'
 import ExceptionsSection from './ExceptionsSection'
 import InvoiceBlock from './InvoiceBlock'
-import { SearchInformation, JudgmentsLiens, TextLineList, DisclaimerBlock } from './ReportSections'
+import { SearchInformation, JudgmentsLiens, NamesSearched, TextLineList, DisclaimerBlock } from './ReportSections'
 import { documentsAvailable, documentsStored, serverDocumentRefs, serverActivity, uploadDocument, discardDocument } from '../../../lib/backend'
 import { ActivityTab } from '../../../components/OrderDetailLayout'
 
@@ -178,7 +178,7 @@ function FulfillmentBody({ order, f, set, comp, save, saveError, user, navigate 
         {/* 9 — Names Searched */}
         <Section n={9} title="Names Searched" optional
           instruction="Parties searched in the public records.">
-          <TextLineList items={f.namesSearched} placeholder="Name searched…" addLabel="Add Name"
+          <NamesSearched items={f.namesSearched}
             onChange={namesSearched => set(d => ({ ...d, namesSearched }))} />
         </Section>
 

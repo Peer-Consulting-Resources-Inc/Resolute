@@ -179,3 +179,29 @@ describe.skipIf(!browserHere)('Shift+F3', () => {
     expect(page.problems).toEqual([])
   }, 20000)
 })
+
+describe.skipIf(!browserHere)('names searched', () => {
+  const names = (page) => page.getByPlaceholder('Name searched…').evaluateAll((all) => all.map((e) => e.value))
+  const paste = (page, el, text) => page.evaluate((t) => navigator.clipboard.writeText(t), text).then(() => el.focus()).then(() => page.keyboard.press('Control+v'))
+
+  it('a pasted list becomes one entry per name; a single name is pasted as usual', async () => {
+    const page = await openTypingScreen({ draft: SAVED_DRAFT })
+    const entry = (i) => page.getByPlaceholder('Name searched…').nth(i)
+    await page.getByRole('button', { name: 'Add multiple' }).click()
+    await page.getByLabel('Names to add').fill('Ann Poe; JOHN ROE\n\n Acme, LLC ')
+    await page.getByRole('button', { name: 'Add 2 names' }).click()
+    expect(await names(page)).toEqual(['Jane Roe', 'John Roe', 'Ann Poe', 'Acme, LLC'])
+    await entry(1).press('End'); await paste(page, entry(1), ' Jr\nPat Lee\r\nann poe\nKim Lee')
+    expect(await names(page)).toEqual(['Jane Roe', 'John Roe Jr', 'Pat Lee', 'Kim Lee', 'Ann Poe', 'Acme, LLC'])
+    await entry(0).press('End'); await paste(page, entry(0), ' Smith\n')
+    expect((await saved(page)).namesSearched.map((n) => n.value)).toEqual(['Jane Roe Smith', 'John Roe Jr', 'Pat Lee', 'Kim Lee', 'Ann Poe', 'Acme, LLC'])
+    expect((await page.evaluate(() => window.stored)).namesSearched[0].id).toBe('n1')
+    expect(page.problems).toEqual([])
+  }, 20000)
+
+  it('fill the first, empty entry of a new order', async () => {
+    const page = await openTypingScreen()
+    await paste(page, page.getByPlaceholder('Name searched…'), 'A One\nB Two')
+    expect(await names(page)).toEqual(['A One', 'B Two'])
+  }, 20000)
+})
